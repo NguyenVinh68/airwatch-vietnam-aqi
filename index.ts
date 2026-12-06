@@ -1,10 +1,10 @@
 import express from "express";
 import { resolve } from "node:path";
-import { createApp } from "./server/app";
+import serverApp from "./dist/index.js";
 
-// Keep the Express instance in this entry file so Vercel can detect it reliably.
+// The server bundle keeps Node ESM from resolving extensionless TypeScript imports at runtime.
 const app = express();
-app.use(createApp());
+app.use(serverApp);
 const indexFile = resolve(process.cwd(), "public", "index.html");
 
 app.get("*", (req, res, next) => {
