@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node scripts/run.mjs dev",
     "build": "vite build && esbuild server/index.ts --platform=node --packages=external --bundle --format=esm --outdir=dist",
-    "build:vercel": "pnpm run build && node scripts/prepare-vercel.mjs",
+    "build:vercel": "pnpm run build && pnpm exec esbuild server/vercel.ts --platform=node --packages=external --bundle --format=esm --outfile=dist/vercel-app.js && node scripts/prepare-vercel.mjs",
     "start": "node scripts/run.mjs start",
     "check": "tsc --noEmit",
     "format": "prettier --write .",
@@ -103,3 +103,4 @@
     "node": ">=22.13.0"
   }
 }
+
