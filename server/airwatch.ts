@@ -1,0 +1,64 @@
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import {
+  createStation,
+  deleteStation,
+  listStations,
+  seedMissingStations,
+  setStationActive,
+  updateStation,
+} from "./database";
+import { adminProcedure, publicProcedure, router } from "./trpc";
+
+const stationInput = z.object({
+  name: z.string().trim().min(2, "Tên khu vực cần ít nhất 2 ký tự.").max(100),
+  city: z.string().trim().min(2, "Tỉnh/thành cần ít nhất 2 ký tự.").max(100),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  active: z.boolean().default(true),
+});
+
+function mapStationError(error: unknown): never {
+  if (error instanceof Error && error.message === "DUPLICATE_STATION") {
+    throw new TRPCError({ code: "CONFLICT", message: "Khu vực này đã có trong danh mục." });
+  }
+  throw error;
+}
+
+export const airwatchRouter = router({
+  stations: publicProcedure.query(() => listStations(true)),
+  admin: router({
+    stations: adminProcedure.query(() => listStations(false)),
+    createStation: adminProcedure.input(stationInput).mutation(({ input }) => {
+      try {
+        return createStation(input);
+      } catch (error) {
+        return mapStationError(error);
+      }
+    }),
+    updateStation: adminProcedure
+      .input(z.object({ id: z.number().int().positive() }).extend(stationInput.shape))
+      .mutation(({ input }) => {
+        const { id, ...values } = input;
+        try {
+          if (!updateStation(id, values)) throw new TRPCError({ code: "NOT_FOUND", message: "Không tìm thấy khu vực." });
+          return { success: true };
+        } catch (error) {
+          return mapStationError(error);
+        }
+      }),
+    toggleStationActive: adminProcedure
+      .input(z.object({ id: z.number().int().positive(), active: z.boolean() }))
+      .mutation(({ input }) => {
+        if (!setStationActive(input.id, input.active)) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Không tìm thấy khu vực." });
+        }
+        return { success: true };
+      }),
+    deleteStation: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ input }) => {
+      if (!deleteStation(input.id)) throw new TRPCError({ code: "NOT_FOUND", message: "Không tìm thấy khu vực." });
+      return { success: true };
+    }),
+    seedSampleStations: adminProcedure.mutation(() => ({ success: true, added: seedMissingStations() })),
+  }),
+});

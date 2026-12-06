@@ -1,0 +1,244 @@
+
+  margin: 0 9px;
+  color: #c0cbc5;
+}
+
+.aw-breadcrumb strong {
+  color: #42584f;
+  font-weight: 600;
+}
+
+.aw-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.aw-live-pill {
+  border: 1px solid #e3ede7;
+  border-radius: 30px;
+  padding: 6px 11px;
+  color: #527269;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.aw-live-pill i,
+.aw-map-live i,
+.aw-storage-status i {
+  width: 6px;
+  height: 6px;
+  background: #37b184;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #37b18420;
+}
+
+.aw-live-pill.is-sample i {
+  background: #d99b3a;
+  box-shadow: 0 0 0 3px #d99b3a25;
+}
+
+.aw-icon-button {
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: #62776d;
+  padding: 8px;
+}
+
+.aw-icon-button i {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e26950;
+  border: 1px solid #fff;
+}
+
+.aw-profile {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #60736b;
+  padding: 4px 8px 4px 4px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+  transition: background 0.16s, border-color 0.16s;
+}
+
+.aw-profile:hover {
+  background: #f5f8f6;
+  border-color: #e4ece7;
+}
+
+.aw-profile > svg {
+  color: #9aa8a2;
+}
+
+.aw-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #e5f3ec;
+  color: #188269;
+  font-size: 9px;
+  font-weight: 750;
+}
+
+/* Mobile quick nav */
+.aw-mobile-nav {
+  display: none;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #fff;
+  border-bottom: 1px solid var(--aw-line);
+  overflow-x: auto;
+}
+
+.aw-mobile-nav a {
+  white-space: nowrap;
+  padding: 6px 11px;
+  border-radius: 99px;
+  background: #f2f7f4;
+  color: #3a5c4f;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.aw-content {
+  max-width: 1390px;
+  margin: 0 auto;
+  padding: 28px 38px 28px;
+}
+
+.aw-page-intro {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 2px 0 22px;
+}
+
+.aw-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.1px;
+  color: #91a098;
+}
+
+.aw-eyebrow-line {
+  width: 32px;
+  height: 1px;
+  background: #cad7d0;
+}
+
+.aw-page-intro h1 {
+  font-size: 35px;
+  line-height: 1.1;
+  letter-spacing: -1.8px;
+  margin: 11px 0 7px;
+  font-weight: 650;
+}
+
+.aw-page-intro h1 em {
+  font-family: Georgia, serif;
+  font-weight: 400;
+  color: #16866b;
+  letter-spacing: -1px;
+}
+
+.aw-page-intro p {
+  margin: 0;
+  color: #819089;
+  font-size: 12px;
+}
+
+.aw-intro-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.aw-refresh,
+.aw-action-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #e0e9e4;
+  background: #fff;
+  color: #526c61;
+  padding: 9px 13px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 650;
+  box-shadow: 0 1px 2px #162f2010;
+  transition: border-color 0.16s, color 0.16s;
+}
+
+.aw-refresh:hover,
+.aw-action-btn:hover {
+  border-color: #9ac9b7;
+  color: #16866b;
+}
+
+/* Overview cards */
+.aw-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.86fr);
+  gap: 14px;
+}
+
+.aw-card {
+  border: 1px solid var(--aw-line);
+  background: #fff;
+  border-radius: 11px;
+  box-shadow: 0 2px 8px #1b392708;
+}
+
+.aw-aqi-card {
+  padding: 17px 19px 0;
+  min-height: 240px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.aw-aqi-card:before {
+  content: "";
+  position: absolute;
+  width: 170px;
+  height: 170px;
+  border-radius: 50%;
+  border: 1px solid #e8f1ec;
+  right: -60px;
+  top: -107px;
+  box-shadow: 0 0 0 16px #f7faf8, 0 0 0 17px #edf3ef, 0 0 0 35px #fafcfb, 0 0 0 36px #edf3ef;
+}
+
+.aw-card-top {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.aw-kicker {
+  font-size: 9px;
+  letter-spacing: 1.15px;
+  font
