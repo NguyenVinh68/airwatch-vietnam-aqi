@@ -1,7 +1,10 @@
+import express from "express";
 import { resolve } from "node:path";
 import { createApp } from "./server/app";
 
-const app = createApp();
+// Keep the Express instance in this entry file so Vercel can detect it reliably.
+const app = express();
+app.use(createApp());
 const indexFile = resolve(process.cwd(), "public", "index.html");
 
 app.get("*", (req, res, next) => {
