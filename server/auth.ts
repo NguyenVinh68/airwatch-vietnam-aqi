@@ -106,4 +106,20 @@ export async function loginAccount(email: string, password: string): Promise<Air
   if (!stored) return null;
   const expected = Buffer.from(stored.passwordHash, "hex");
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
-  return { id: stored.id, name:
+  return { id: stored.id, name: stored.name, email: stored.email, role: stored.role };
+}
+
+const attempts = new Map<string, number[]>();
+export function allowAuthAttempt(ip: string, action: "login" | "register"): boolean {
+  const now = Date.now();
+  const key = `${action}:${ip || "local"}`;
+  const recent = (attempts.get(key) ?? []).filter(time => now - time < 10 * 60 * 1000);
+  const limit = action === "login" ? 12 : 5;
+  if (recent.length >= limit) {
+    attempts.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  attempts.set(key, recent);
+  return true;
+}

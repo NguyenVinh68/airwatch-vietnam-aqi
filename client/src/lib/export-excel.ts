@@ -86,4 +86,74 @@ export async function createAirWatchWorkbook(input: {
   overview.getRow(4).height = 25;
   overview.getRow(5).height = 8;
 
-  const overviewHeaders = ["Tỉnh/thành", "Vĩ độ", "Kinh độ"
+  const overviewHeaders = ["Tỉnh/thành", "Vĩ độ", "Kinh độ", "US AQI", "Đánh giá", "PM2.5 µg/m³", "PM10 µg/m³", "NO₂ µg/m³", "O₃ µg/m³", "SO₂ µg/m³", "CO µg/m³", "Nguồn dữ liệu"];
+  overview.addRow([]);
+  const header = overview.addRow(overviewHeaders);
+  styleHeader(header);
+  overview.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6 + input.stations.length, column: overviewHeaders.length } };
+  overview.columns = [
+    { width: 28 }, { width: 12 }, { width: 12 }, { width: 12 }, { width: 24 },
+    { width: 15 }, { width: 15 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 13 }, { width: 29 },
+  ];
+  const rows = input.stations.map(station => {
+    const reading = input.readings[station.id];
+    const pollutants = reading?.pollutants;
+    return [
+      station.name,
+      station.latitude,
+      station.longitude,
+      reading?.aqi ?? null,
+      reading ? aqiLabel(reading.aqi).shortLabel : "Chưa có dữ liệu",
+      reading?.pm25 ?? null,
+      pollutants?.pm10 ?? null,
+      pollutants?.no2 ?? null,
+      pollutants?.o3 ?? null,
+      pollutants?.so2 ?? null,
+      pollutants?.co ?? null,
+      dataSourceLabel(reading),
+    ];
+  });
+  rows.forEach(values => overview.addRow(values));
+  styleDataRows(overview, 7, 6 + rows.length);
+  for (let rowIndex = 7; rowIndex <= 6 + rows.length; rowIndex++) {
+    const row = overview.getRow(rowIndex);
+    [2, 3, 6, 7, 8, 9, 10, 11].forEach(column => {
+      row.getCell(column).numFmt = column < 4 ? "0.0000" : "0.0";
+    });
+    const aqiCell = row.getCell(4);
+    const aqi = typeof aqiCell.value === "number" ? aqiCell.value : null;
+    if (aqi !== null) {
+      const tone = aqi <= 50 ? "E7F7EA" : aqi <= 100 ? "FFF3D8" : aqi <= 150 ? "FFE8D8" : "FDE5E8";
+      aqiCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: tone } };
+      aqiCell.font = { name: "IBM Plex Mono", size: 10, bold: true, color: { argb: palette.ink } };
+    }
+  }
+  overview.views = [{ state: "frozen", ySplit: 6, xSplit: 1 }];
+
+  const hourly = workbook.addWorksheet("Theo giờ", { views: [{ state: "frozen", ySplit: 5 }] });
+  paintTitle(hourly, 9, `THEO GIỜ · ${input.selectedStation.name.toLocaleUpperCase("vi")}`, `${input.selectedStation.latitude.toFixed(4)}, ${input.selectedStation.longitude.toFixed(4)} · Nguồn: ${dataSourceLabel(input.selectedReading)}`);
+  hourly.mergeCells("A4:I4");
+  hourly.getCell("A4").value = "Chuỗi giờ ước tính từ mô hình; thời điểm mới và độ sẵn có phụ thuộc nguồn dữ liệu bên ngoài.";
+  hourly.getCell("A4").font = { name: "Manrope", size: 9, color: { argb: palette.muted }, italic: true };
+  hourly.getRow(4).height = 23;
+  const hourlyHeaders = ["Thời điểm (giờ VN)", "US AQI", "PM2.5 µg/m³", "PM10 µg/m³", "NO₂ µg/m³", "O₃ µg/m³", "SO₂ µg/m³", "CO µg/m³", "UV"];
+  const hourlyHeader = hourly.addRow(hourlyHeaders);
+  styleHeader(hourlyHeader);
+  hourly.columns = [{ width: 24 }, { width: 12 }, { width: 15 }, { width: 15 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 13 }, { width: 10 }];
+  const hourRows = input.hourly.map(point => [
+    parseBangkokTime(point.time), point.aqi, point.pm25, point.pm10 ?? null, point.no2 ?? null,
+    point.o3 ?? null, point.so2 ?? null, point.co ?? null, point.uvIndex ?? null,
+  ]);
+  hourRows.forEach(values => hourly.addRow(values));
+  styleDataRows(hourly, 6, 5 + hourRows.length);
+  for (let rowIndex = 6; rowIndex <= 5 + hourRows.length; rowIndex++) {
+    hourly.getCell(rowIndex, 1).numFmt = "dd/mm/yyyy hh:mm";
+    hourly.getRow(rowIndex).getCell(1).font = { name: "IBM Plex Mono", size: 9, color: { argb: palette.ink } };
+    for (let column = 2; column <= 9; column++) hourly.getCell(rowIndex, column).numFmt = "0.0";
+  }
+  if (hourRows.length) {
+    hourly.autoFilter = { from: { row: 5, column: 1 }, to: { row: 5 + hourRows.length, column: hourlyHeaders.length } };
+  }
+
+  return workbook.xlsx.writeBuffer();
+}

@@ -85,4 +85,57 @@ export default function AuthPage() {
                 <h1>Tạo tài khoản AirWatch</h1>
                 <p>Lưu những khu vực bạn quan tâm và xem chất lượng không khí theo giờ.</p>
               </div>
-              <div className="aw-register-progre
+              <div className="aw-register-progress">
+                <span className="aw-register-progress-number">01</span>
+                <span className="aw-register-progress-copy"><b>Hồ sơ cá nhân</b><small>Thông tin tài khoản của bạn</small></span>
+                <span className="aw-register-progress-track"><i /></span>
+                <span className="aw-register-progress-count">01 <small>/ 01</small></span>
+              </div>
+            </header>
+          )}
+          <div className="aw-auth-form-body" key={mode}>
+            {mode === "login" && <>
+              <span className="aw-auth-eyebrow">TÀI KHOẢN AIRWATCH</span>
+              <h1>Chào mừng trở lại</h1>
+              <p className="aw-auth-lede">Đăng nhập để quản lý khu vực theo dõi và lưu thiết lập của bạn.</p>
+            </>}
+
+            <form className={`aw-auth-form ${mode === "register" ? "is-register" : ""}`} onSubmit={submit}>
+              {mode === "register" && (
+                <label className="aw-register-field">
+                  <span>Họ và tên</span>
+                  <div className="aw-auth-input"><UserRound size={17} /><input autoComplete="name" placeholder="Tên hiển thị" value={name} onChange={event => setName(event.target.value)} minLength={2} maxLength={80} required /></div>
+                </label>
+              )}
+              <label className={mode === "register" ? "aw-register-field" : undefined}>
+                <span>Email</span>
+                <div className="aw-auth-input"><Mail size={17} /><input type="email" autoComplete="email" placeholder="ban@email.com" value={email} onChange={event => setEmail(event.target.value)} maxLength={254} required /></div>
+              </label>
+              <label className={mode === "register" ? "aw-register-field" : undefined}>
+                <span>Mật khẩu</span>
+                <div className="aw-auth-input"><KeyRound size={17} /><input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder="Tối thiểu 8 ký tự" value={password} onChange={event => setPassword(event.target.value)} minLength={8} maxLength={128} required /></div>
+                {mode === "register" && <small>Tối thiểu 8 ký tự.</small>}
+              </label>
+              {mode === "register" && (
+                <label className="aw-register-field">
+                  <span>Nhập lại mật khẩu</span>
+                  <div className="aw-auth-input"><KeyRound size={17} /><input type="password" autoComplete="new-password" placeholder="Nhập lại mật khẩu" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} minLength={8} maxLength={128} required /></div>
+                </label>
+              )}
+              <button className="aw-auth-submit" type="submit" disabled={pending}>
+                {pending ? "Đang xử lý…" : mode === "login" ? "Đăng nhập" : "Tạo tài khoản"}
+              </button>
+            </form>
+
+            <div className="aw-auth-toggle">
+              {mode === "login" ? "Chưa có tài khoản?" : "Đã có tài khoản?"}{" "}
+              <button type="button" onClick={() => setMode(mode === "login" ? "register" : "login")}>
+                {mode === "login" ? "Đăng ký" : "Đăng nhập"}
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}

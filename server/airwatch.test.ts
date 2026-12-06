@@ -91,4 +91,68 @@ describe("local accounts, station management, and Excel export", () => {
 
     expect(first.firstUser).toBe(true);
     expect(first.user.role).toBe("admin");
-    expect(second.firs
+    expect(second.firstUser).toBe(false);
+    expect(second.user.role).toBe("user");
+    expect(await loginAccount(first.user.email, "StrongPass123")).toMatchObject({ id: first.user.id });
+    expect(await loginAccount(first.user.email, "incorrect password")).toBeNull();
+
+    let cookie = "";
+    const req = { secure: false, headers: {} } as unknown as Request;
+    const res = {
+      cookie: (_name: string, value: string) => { cookie = value; },
+      clearCookie: () => { cookie = ""; },
+    } as unknown as Response;
+    issueSession(req, res, first.user.id);
+    expect(getSessionUser({ headers: { cookie: `airwatch_session=${cookie}` } } as Request)).toMatchObject({
+      id: first.user.id,
+      role: "admin",
+    });
+    clearSession(req, res);
+    expect(cookie).toBe("");
+
+    const caller = appRouter.createCaller({ req, res, user: second.user });
+    await expect(caller.airwatch.admin.stations()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(listStations()).toHaveLength(34);
+  });
+
+  it("creates, edits, hides, and deletes a managed area", () => {
+    const created = createStation({
+      name: "Điểm kiểm tra AirWatch",
+      city: "Đà Nẵng",
+      latitude: 16.1,
+      longitude: 108.2,
+      active: true,
+    });
+    expect(created.id).toBeGreaterThan(0);
+    expect(() => createStation({
+      name: "Điểm kiểm tra AirWatch",
+      city: "Đà Nẵng",
+      latitude: 16.1,
+      longitude: 108.2,
+      active: true,
+    })).toThrow("DUPLICATE_STATION");
+
+    expect(updateStation(created.id, { ...created, name: "Khu vực đã cập nhật" })).toBe(true);
+    expect(setStationActive(created.id, false)).toBe(true);
+    expect(listStations().some(station => station.id === created.id)).toBe(false);
+    expect(deleteStation(created.id)).toBe(true);
+  });
+
+  it("creates a styled workbook with area overview and hourly sheets", async () => {
+    const selected = sampleStations[0];
+    const selectedReading = buildSampleAir(selected, Date.parse("2026-12-06T00:00:00Z"));
+    const bytes = await createAirWatchWorkbook({
+      stations: sampleStations,
+      readings: { [selected.id]: selectedReading },
+      selectedStation: selected,
+      selectedReading,
+      hourly: selectedReading.hourly,
+    });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(bytes);
+
+    expect(workbook.worksheets.map(sheet => sheet.name)).toEqual(["Tổng quan", "Theo giờ"]);
+    expect(workbook.getWorksheet("Tổng quan")?.rowCount).toBeGreaterThanOrEqual(36);
+    expect(workbook.getWorksheet("Theo giờ")?.getRow(5).getCell(1).value).toBe("Thời điểm (giờ VN)");
+  });
+});

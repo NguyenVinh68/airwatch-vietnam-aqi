@@ -120,4 +120,152 @@ function migrateVietnamStationCatalog() {
       if (!exists) continue;
       const duplicate = db
         .prepare("SELECT id FROM air_stations WHERE name = ? AND city = ? AND id <> ?")
-        .get(station.name, station.cit
+        .get(station.name, station.city, id) as { id: number } | undefined;
+      if (duplicate) {
+        // A manually added station already represents this exact place; retain it and remove the old sample row.
+        db.prepare("DELETE FROM air_stations WHERE id = ?").run(id);
+        continue;
+      }
+      update.run(station.name, station.city, station.latitude, station.longitude, id);
+    }
+    const insertMissing = db.prepare(
+      "INSERT OR IGNORE INTO air_stations (name, city, latitude, longitude, active) VALUES (?, ?, ?, ?, 1)"
+    );
+    for (const station of sampleStations) {
+      insertMissing.run(station.name, station.city, station.latitude, station.longitude);
+    }
+    db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)").run(
+      "station_catalog_version",
+      version
+    );
+  });
+}
+
+migrateVietnamStationCatalog();
+
+export function getUserById(id: number): AirwatchUser | undefined {
+  const row = db.prepare("SELECT id, name, email, role FROM users WHERE id = ?").get(id) as
+    | AirwatchUser
+    | undefined;
+  return row ? { ...row, id: Number(row.id) } : undefined;
+}
+
+export function getStoredUserByEmail(email: string): StoredUser | undefined {
+  const row = db
+    .prepare(
+      "SELECT id, name, email, role, password_salt AS passwordSalt, password_hash AS passwordHash FROM users WHERE email = ? COLLATE NOCASE"
+    )
+    .get(email) as StoredUser | undefined;
+  return row ? { ...row, id: Number(row.id) } : undefined;
+}
+
+export function createUser(input: {
+  name: string;
+  email: string;
+  passwordSalt: string;
+  passwordHash: string;
+}): { user: AirwatchUser; firstUser: boolean } {
+  let userId = 0;
+  let firstUser = false;
+  transaction(() => {
+    firstUser = Number(
+      (db.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number }).count
+    ) === 0;
+    const result = db
+      .prepare(
+        "INSERT INTO users (name, email, password_salt, password_hash, role) VALUES (?, ?, ?, ?, ?)"
+      )
+      .run(input.name, input.email, input.passwordSalt, input.passwordHash, firstUser ? "admin" : "user");
+    userId = Number(result.lastInsertRowid);
+  });
+  const user = getUserById(userId);
+  if (!user) throw new Error("Không thể tải tài khoản vừa tạo.");
+  return { user, firstUser };
+}
+
+export function listStations(activeOnly = true): Station[] {
+  const rows = db
+    .prepare(
+      `SELECT id, name, city, latitude, longitude, active FROM air_stations ${activeOnly ? "WHERE active = 1" : ""} ORDER BY city, name`
+    )
+    .all() as StationRow[];
+  return rows.map(stationFromRow);
+}
+
+function findDuplicate(name: string, city: string, exceptId?: number): Station | undefined {
+  const wantedName = normalizeSearchText(name);
+  const wantedCity = normalizeSearchText(city);
+  return listStations(false).find(
+    station =>
+      station.id !== exceptId &&
+      normalizeSearchText(station.name) === wantedName &&
+      normalizeSearchText(station.city) === wantedCity
+  );
+}
+
+export function createStation(input: Omit<Station, "id">): Station {
+  const duplicate = findDuplicate(input.name, input.city);
+  if (duplicate) throw new Error("DUPLICATE_STATION");
+  const result = db
+    .prepare(
+      "INSERT INTO air_stations (name, city, latitude, longitude, active) VALUES (?, ?, ?, ?, ?)"
+    )
+    .run(input.name, input.city, input.latitude, input.longitude, input.active ? 1 : 0);
+  const station = db
+    .prepare("SELECT id, name, city, latitude, longitude, active FROM air_stations WHERE id = ?")
+    .get(Number(result.lastInsertRowid)) as StationRow;
+  return stationFromRow(station);
+}
+
+export function updateStation(id: number, input: Omit<Station, "id">): boolean {
+  const duplicate = findDuplicate(input.name, input.city, id);
+  if (duplicate) throw new Error("DUPLICATE_STATION");
+  const result = db
+    .prepare(
+      "UPDATE air_stations SET name = ?, city = ?, latitude = ?, longitude = ?, active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+    )
+    .run(input.name, input.city, input.latitude, input.longitude, input.active ? 1 : 0, id);
+  return result.changes > 0;
+}
+
+export function setStationActive(id: number, active: boolean): boolean {
+  const result = db
+    .prepare("UPDATE air_stations SET active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+    .run(active ? 1 : 0, id);
+  return result.changes > 0;
+}
+
+export function deleteStation(id: number): boolean {
+  const result = db.prepare("DELETE FROM air_stations WHERE id = ?").run(id);
+  return result.changes > 0;
+}
+
+export function seedMissingStations(): number {
+  const current = listStations(false);
+  const keys = new Set(current.map(station => `${normalizeSearchText(station.name)}::${normalizeSearchText(station.city)}`));
+  const missing = sampleStations.filter(
+    station => !keys.has(`${normalizeSearchText(station.name)}::${normalizeSearchText(station.city)}`)
+  );
+  const insert = db.prepare(
+    "INSERT INTO air_stations (name, city, latitude, longitude, active) VALUES (?, ?, ?, ?, 1)"
+  );
+  transaction(() => {
+    for (const station of missing) {
+      insert.run(station.name, station.city, station.latitude, station.longitude);
+    }
+  });
+  return missing.length;
+}
+
+export function getOrCreateSetting(key: string, factory: () => string): string {
+  const existing = db.prepare("SELECT value FROM app_settings WHERE key = ?").get(key) as
+    | { value: string }
+    | undefined;
+  if (existing) return existing.value;
+  const value = factory();
+  db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)").run(key, value);
+  const stored = db.prepare("SELECT value FROM app_settings WHERE key = ?").get(key) as
+    | { value: string }
+    | undefined;
+  return stored?.value ?? value;
+}

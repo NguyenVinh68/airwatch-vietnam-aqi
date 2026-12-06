@@ -26,4 +26,3 @@ The server binds to `127.0.0.1` by default. To use another port, set `PORT`; to 
 - `pnpm start` serves the production build.
 
 Air quality values come from Open-Meteo's CAMS model grid and are estimates for the listed coordinates, not readings from physical sensors at those points. The chart contains hourly values; a background refresh checks for newer data every 10 minutes, while the model itself follows its provider's update schedule. The map uses OpenStreetMap tiles and shows the required attribution. Open-Meteo and OpenStreetMap retain their own usage terms.
-

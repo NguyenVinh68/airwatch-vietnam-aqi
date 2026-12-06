@@ -129,4 +129,11 @@ function SheetDescription({
 
 export {
   Sheet,
-  Shee
+  SheetTrigger,
+  SheetClose,
+  SheetContent,
+  SheetHeader,
+  SheetFooter,
+  SheetTitle,
+  SheetDescription,
+};
