@@ -8,6 +8,8 @@ import { createApp } from "./app";
 const app = createApp();
 const server = createHttpServer(app);
 
+export default app;
+
 async function startServer() {
   if (process.env.NODE_ENV === "development") {
     const vite = await createViteServer({
