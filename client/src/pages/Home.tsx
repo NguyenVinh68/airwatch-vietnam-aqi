@@ -465,7 +465,7 @@ export default function Home() {
         selectedReading: reading,
         hourly: reading.hourly,
       });
-      const blob = new Blob([new Uint8Array(buffer as ArrayBuffer)], {
+      const blob = new Blob([buffer], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       });
       const url = URL.createObjectURL(blob);
