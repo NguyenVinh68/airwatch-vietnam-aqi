@@ -8,8 +8,9 @@ import "@fontsource-variable/manrope";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "./index.css";
-import "./field-console.css";
 import "./bright-dashboard.css";
+import "./sky.css";
+import "./design.css";
 import "leaflet/dist/leaflet.css";
 
 const queryClient = new QueryClient({

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "wouter";
 import {
   ArrowLeft,
@@ -87,8 +87,10 @@ export default function Admin() {
   });
 
   const remove = trpc.airwatch.admin.deleteStation.useMutation({
-    onSuccess: async () => {
+    onSuccess: async (_res, vars) => {
       toast.success("Đã xóa điểm đo");
+      // Deleting the row that is open in the form would leave an edit pointing at nothing.
+      setDraft(current => (current.id === vars.id ? blank : current));
       await invalidateAll();
     },
     onError: error => toast.error(error.message),
@@ -107,6 +109,7 @@ export default function Admin() {
   });
 
   const [draft, setDraft] = useState<Draft>(blank);
+  const formRef = useRef<HTMLFormElement>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "hidden">("all");
   const [currentPage, setCurrentPage] = useState(1);
@@ -155,7 +158,7 @@ export default function Admin() {
     }
   };
 
-  const edit = (row: Station) =>
+  const edit = (row: Station) => {
     setDraft({
       id: row.id,
       name: row.name,
@@ -164,15 +167,23 @@ export default function Admin() {
       longitude: String(row.longitude),
       active: row.active,
     });
+    // On narrow screens the form sits above the list, so bring it into view.
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.setTimeout(() => formRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }), 300);
+  };
 
   const applyPreset = (preset: (typeof CITY_PRESETS)[number]) => {
-    setDraft(prev => ({
-      ...prev,
-      name: prev.name || preset.city,
-      city: preset.city,
-      latitude: prev.latitude || preset.lat,
-      longitude: prev.longitude || preset.lon,
-    }));
+    setDraft(prev => {
+      // Keep a custom name, but replace one that was filled in by an earlier preset.
+      const nameFromPreset = !prev.name.trim() || CITY_PRESETS.some(item => item.city === prev.name);
+      return {
+        ...prev,
+        name: nameFromPreset ? preset.city : prev.name,
+        city: preset.city,
+        latitude: preset.lat,
+        longitude: preset.lon,
+      };
+    });
   };
 
   return (
@@ -272,7 +283,7 @@ export default function Admin() {
             </div>
 
             <div className="aw-admin-columns">
-              <form className="aw-admin-form" onSubmit={save}>
+              <form ref={formRef} className="aw-admin-form" onSubmit={save}>
                 <div className="aw-form-title">
                   <span className="aw-form-icon">
                     <Plus size={17} />
@@ -504,6 +515,7 @@ export default function Admin() {
                       </span>
                       <div className="aw-row-main">
                         <strong>{row.name}</strong>
+                        {row.city !== row.name && <span>{row.city}</span>}
                         <span>
                           {Number(row.latitude).toFixed(4)},{" "}
                           {Number(row.longitude).toFixed(4)}

@@ -13,8 +13,8 @@ import { adminProcedure, publicProcedure, router } from "./trpc";
 const stationInput = z.object({
   name: z.string().trim().min(2, "Tên khu vực cần ít nhất 2 ký tự.").max(100),
   city: z.string().trim().min(2, "Tỉnh/thành cần ít nhất 2 ký tự.").max(100),
-  latitude: z.number().min(-90).max(90),
-  longitude: z.number().min(-180).max(180),
+  latitude: z.number().min(-90, "Vĩ độ phải từ -90 đến 90.").max(90, "Vĩ độ phải từ -90 đến 90."),
+  longitude: z.number().min(-180, "Kinh độ phải từ -180 đến 180.").max(180, "Kinh độ phải từ -180 đến 180."),
   active: z.boolean().default(true),
 });
 

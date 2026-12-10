@@ -13,7 +13,7 @@ import {
   sampleStations,
   summarizeHourly,
 } from "../client/src/lib/air-quality";
-import { createAirWatchWorkbook } from "../client/src/lib/export-excel";
+import { createAirWatchWorkbook } from "./export-excel";
 import { clearSession, getSessionUser, issueSession, loginAccount, registerAccount } from "./auth";
 import { createStation, deleteStation, listStations, setStationActive, updateStation } from "./database";
 import { appRouter } from "./routers";

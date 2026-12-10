@@ -1,4 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AqiMarquee } from "@/components/AqiMarquee";
+import { Magnetic } from "@/components/motion/Magnetic";
+import { SplitReveal } from "@/components/motion/SplitReveal";
+import { SkyHero } from "@/components/SkyHero";
+import { runViewTransition, useCountUp } from "@/lib/motion";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link } from "wouter";
 import {
   Activity,
@@ -24,6 +29,7 @@ import {
   Map as MapIcon,
   MapPin,
   RefreshCw,
+  Search,
   Settings2,
   Shield,
   Sparkles,
@@ -39,7 +45,10 @@ import {
   averageHourlyPollutant,
   buildSampleAir,
   fetchStationsAir,
+  findBestOutdoorWindow,
   findNearestStation,
+  normalizeSearchText,
+  parseBangkokTime,
   formatUpdated,
   POLLUTANT_META,
   sampleStations,
@@ -64,9 +73,10 @@ type DashboardView = "overview" | "indices" | "chart" | "map" | "compare" | "gui
 const StationMap = lazy(() => import("@/components/StationMap"));
 
 const THRESHOLD_OPTIONS = [
-  { value: 51, label: "Nhạy cảm (51+)" },
-  { value: 101, label: "Trung bình cao (101+)" },
-  { value: 151, label: "Mức xấu (151+)" },
+  { value: 51, label: "Từ Trung bình (51+)" },
+  { value: 101, label: "Từ Nhạy cảm (101+)" },
+  { value: 151, label: "Từ Không tốt (151+)" },
+  { value: 201, label: "Từ Rất xấu (201+)" },
 ] as const;
 
 const FAVORITE_KEY = "airwatch:favorite-station-id";
@@ -77,12 +87,12 @@ const STATION_CATALOG_VERSION_KEY = "airwatch:station-catalog-version";
 const STATION_CATALOG_VERSION = "vn-provincial-catalog-2025-34-v2";
 
 const AQI_GUIDE_LEVELS = [
-  { range: "0–50", label: "Tốt", detail: "Không khí được xem là đạt; mức nguy cơ sức khỏe thấp.", color: "#16a56d" },
-  { range: "51–100", label: "Trung bình", detail: "Phần lớn mọi người vẫn có thể sinh hoạt bình thường; người rất nhạy cảm nên chú ý khi vận động lâu ngoài trời.", color: "#d89a17" },
-  { range: "101–150", label: "Không tốt cho nhóm nhạy cảm", detail: "Trẻ em, người lớn tuổi và người có bệnh tim hoặc phổi có thể bị ảnh hưởng rõ hơn.", color: "#e87927" },
-  { range: "151–200", label: "Không tốt", detail: "Một số người trong cộng đồng có thể gặp tác động; nhóm nhạy cảm có thể chịu ảnh hưởng nghiêm trọng hơn.", color: "#d94c4c" },
-  { range: "201–300", label: "Rất không tốt", detail: "Cảnh báo sức khỏe tăng lên đối với tất cả mọi người.", color: "#8c56bb" },
-  { range: "301+", label: "Nguy hại", detail: "Mức cảnh báo khẩn cấp; mọi người có khả năng bị ảnh hưởng.", color: "#763b4c" },
+  { range: "0–50", label: "Tốt", detail: "Không khí được xem là đạt; mức nguy cơ sức khỏe thấp.", color: "#13a77a" },
+  { range: "51–100", label: "Trung bình", detail: "Phần lớn mọi người vẫn có thể sinh hoạt bình thường; người rất nhạy cảm nên chú ý khi vận động lâu ngoài trời.", color: "#e7ad38" },
+  { range: "101–150", label: "Không tốt cho nhóm nhạy cảm", detail: "Trẻ em, người lớn tuổi và người có bệnh tim hoặc phổi có thể bị ảnh hưởng rõ hơn.", color: "#ef7c37" },
+  { range: "151–200", label: "Không tốt", detail: "Một số người trong cộng đồng có thể gặp tác động; nhóm nhạy cảm có thể chịu ảnh hưởng nghiêm trọng hơn.", color: "#e54f55" },
+  { range: "201–300", label: "Rất không tốt", detail: "Cảnh báo sức khỏe tăng lên đối với tất cả mọi người.", color: "#9f4670" },
+  { range: "301+", label: "Nguy hại", detail: "Mức cảnh báo khẩn cấp; mọi người có khả năng bị ảnh hưởng.", color: "#6e243e" },
 ] as const;
 
 const AirChart = lazy(() => import("@/components/AirChart"));
@@ -91,9 +101,9 @@ function BrandMark() {
   return (
     <span className="aw-brand-mark" aria-hidden="true">
       <svg viewBox="0 0 32 32" focusable="false">
-        <path d="M7 19.5c2.4-4.5 6.5-7.2 12.3-7.2 2.4 0 4.3.5 5.7 1.5" />
-        <path d="M5 23.5c3.2 1.6 6.5 2.4 9.9 2.4 5.7 0 9.6-2.1 12.1-6.3" />
-        <path d="M12.1 13.1c.8-2.4 2.3-4.4 4.4-6.1" />
+        <path pathLength={1} d="M7 19.5c2.4-4.5 6.5-7.2 12.3-7.2 2.4 0 4.3.5 5.7 1.5" />
+        <path pathLength={1} d="M5 23.5c3.2 1.6 6.5 2.4 9.9 2.4 5.7 0 9.6-2.1 12.1-6.3" />
+        <path pathLength={1} d="M12.1 13.1c.8-2.4 2.3-4.4 4.4-6.1" />
         <circle cx="22.8" cy="8.5" r="2" />
       </svg>
     </span>
@@ -101,14 +111,23 @@ function BrandMark() {
 }
 
 function AqiGauge({ value, status }: { value: number; status: ReturnType<typeof aqiLabel> }) {
+  const shown = useCountUp(value);
   const angle = Math.min(180, Math.max(0, (value / 300) * 180));
   return (
-    <div className={`aw-gauge ${status.color}`}>
+    <div
+      className={`aw-gauge ${status.color}`}
+      style={{ "--aw-gauge-color": aqiColorHex(value) } as CSSProperties}
+      role="meter"
+      aria-valuemin={0}
+      aria-valuemax={500}
+      aria-valuenow={value}
+      aria-label={`US AQI ${value}, mức ${status.label}`}
+    >
       <div className="aw-gauge-arc">
         <div className="aw-gauge-mask" />
         <div className="aw-gauge-needle" style={{ transform: `rotate(${angle - 90}deg)` }} />
       </div>
-      <div className="aw-gauge-value">{value}</div>
+      <div className="aw-gauge-value">{shown}</div>
       <div className="aw-gauge-caption">US AQI</div>
       <div className="aw-gauge-ends">
         <span>0</span>
@@ -190,9 +209,10 @@ export default function Home() {
 
   const [favoriteId, setFavoriteId] = useState<number>(() => readStoredNumber(FAVORITE_KEY, 1));
   const [selectedId, setSelectedId] = useState<number>(() => readStoredNumber(FAVORITE_KEY, 1));
-  const [alertThreshold, setAlertThreshold] = useState<number>(() =>
-    readStoredNumber(THRESHOLD_KEY, 101)
-  );
+  const [alertThreshold, setAlertThreshold] = useState<number>(() => {
+    const stored = readStoredNumber(THRESHOLD_KEY, 101);
+    return THRESHOLD_OPTIONS.some(option => option.value === stored) ? stored : 101;
+  });
   const [compareIds, setCompareIds] = useState<Array<number | null>>(() => readStoredCompareIds());
   const [notificationsEnabled, setNotificationsEnabled] = useState(readNotificationsEnabled);
 
@@ -299,6 +319,7 @@ export default function Home() {
   // Safe per-station fallback so switching stations never leaks Station #1's reading
   const fallbackReading = useMemo(() => buildSampleAir(selectedStation), [selectedStation]);
   const reading = readings[activeId] ?? fallbackReading;
+  const initialLoading = !readings[activeId] && (refreshing || !lastSync);
   const status = aqiLabel(reading.aqi);
   const pm25Average24h = averageHourlyPollutant(
     reading.hourly,
@@ -307,7 +328,8 @@ export default function Home() {
     24
   );
 
-  const nowMs = Date.now();
+  // Anchor "now" to the last sync so memoized series stay stable between renders.
+  const nowMs = useMemo(() => lastSync?.getTime() ?? Date.now(), [lastSync]);
   const chartData = useMemo(() => {
     const sourceHourly = reading.hourly.length ? reading.hourly : fallbackReading.hourly;
     if (range === "forecast") {
@@ -320,6 +342,51 @@ export default function Home() {
   }, [reading.hourly, fallbackReading.hourly, range, nowMs]);
 
   const chartStats = useMemo(() => summarizeHourly(chartData), [chartData]);
+
+  // Next 24 hours from the current hour, used by the overview forecast strip.
+  const nextHours = useMemo(() => {
+    const sourceHourly = reading.hourly.length ? reading.hourly : fallbackReading.hourly;
+    const currentHourMs = Math.floor(nowMs / 3_600_000) * 3_600_000;
+    return sourceHourly
+      .filter(point => parseBangkokTime(point.time).getTime() >= currentHourMs)
+      .slice(0, 24);
+  }, [reading.hourly, fallbackReading.hourly, nowMs]);
+  const bestWindow = useMemo(() => findBestOutdoorWindow(nextHours, 3), [nextHours]);
+  const stripMax = Math.max(100, ...nextHours.map(point => point.aqi));
+
+  const [pickerQuery, setPickerQuery] = useState("");
+  const [pickerSort, setPickerSort] = useState<"aqi-desc" | "aqi-asc" | "name">("aqi-desc");
+  const pickerStations = useMemo(() => {
+    const needle = normalizeSearchText(pickerQuery);
+    const filtered = stations.filter(
+      station =>
+        !needle ||
+        normalizeSearchText(station.name).includes(needle) ||
+        normalizeSearchText(station.city).includes(needle)
+    );
+    const aqiOf = (id: number) => readings[id]?.aqi;
+    if (pickerSort === "name") return [...filtered].sort((a, b) => a.name.localeCompare(b.name, "vi"));
+    const direction = pickerSort === "aqi-desc" ? -1 : 1;
+    return [...filtered].sort((a, b) => {
+      const av = aqiOf(a.id);
+      const bv = aqiOf(b.id);
+      if (av === undefined) return 1;
+      if (bv === undefined) return -1;
+      return (av - bv) * direction;
+    });
+  }, [stations, readings, pickerQuery, pickerSort]);
+
+  const levelDistribution = useMemo(() => {
+    const buckets = AQI_GUIDE_LEVELS.map(level => ({ ...level, count: 0 }));
+    for (const station of stations) {
+      const item = readings[station.id];
+      if (!item || item.source !== "live") continue;
+      const index = item.aqi <= 50 ? 0 : item.aqi <= 100 ? 1 : item.aqi <= 150 ? 2 : item.aqi <= 200 ? 3 : item.aqi <= 300 ? 4 : 5;
+      buckets[index].count += 1;
+    }
+    return buckets;
+  }, [stations, readings]);
+  const liveTotal = levelDistribution.reduce((sum, level) => sum + level.count, 0);
 
   const stationValues = useMemo(
     () =>
@@ -448,7 +515,11 @@ export default function Home() {
   const comparisonRankings = useMemo(
     () =>
       comparedStations
-        .map(station => ({ station, reading: readings[station.id] ?? buildSampleAir(station) }))
+        .flatMap(station => {
+          const item = readings[station.id];
+          // Illustrative sample values must not decide which area looks cleaner.
+          return item && item.source !== "sample" ? [{ station, reading: item }] : [];
+        })
         .sort((a, b) => a.reading.aqi - b.reading.aqi),
     [comparedStations, readings]
   );
@@ -458,9 +529,13 @@ export default function Home() {
 
   const exportExcel = async () => {
     try {
+      // Only the selected area's hourly series goes into the workbook; drop the rest from the request.
+      const slimReadings = Object.fromEntries(
+        Object.entries(readings).map(([id, item]) => [id, { ...item, hourly: [] }])
+      );
       const buffer = await createAirWatchWorkbook({
         stations,
-        readings,
+        readings: slimReadings,
         selectedStation,
         selectedReading: reading,
         hourly: reading.hourly,
@@ -471,7 +546,7 @@ export default function Home() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `airwatch-${selectedStation.name.toLowerCase().replace(/\s+/g, "-")}.xlsx`;
+      link.download = `airwatch-${normalizeSearchText(selectedStation.name).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.xlsx`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -479,19 +554,24 @@ export default function Home() {
       toast.success(`Đã tạo workbook Excel cho ${stations.length} khu vực và dữ liệu theo giờ.`);
     } catch (error) {
       console.error("Excel export failed", error);
-      toast.error("Không thể tạo tệp Excel. Hãy thử lại.");
+      toast.error(error instanceof Error ? error.message : "Không thể tạo tệp Excel. Hãy thử lại.");
     }
   };
 
   const viewContent: Record<DashboardView, { eyebrow: string; heading: string; accent: string; description: string }> = {
     overview: { eyebrow: "TỔNG QUAN", heading: "Không khí", accent: "quanh bạn.", description: "Theo dõi chất lượng không khí theo khu vực tại Việt Nam." },
-    indices: { eyebrow: "CHỈ SỐ & SỨC KHỎE", heading: "Điều gì", accent: "đang có trong không khí?", description: "Xem nồng độ từng chất và mốc tham khảo sức khỏe." },
+    indices: { eyebrow: "CHỈ SỐ & SỨC KHỎE", heading: "Điều gì", accent: "đang có trong không khí?", description: `Nồng độ từng chất và mốc tham khảo sức khỏe · ${selectedStation.name}.` },
     chart: { eyebrow: "LỊCH SỬ & DỰ BÁO", heading: "Không khí", accent: "theo từng giờ.", description: "Chuỗi giờ gần nhất và dự báo cho khu vực đang chọn." },
     map: { eyebrow: "BẢN ĐỒ KHU VỰC", heading: "Đo ở đâu", accent: "trên bản đồ?", description: "Mở nền bản đồ thật và chọn từ 34 tỉnh, thành phố theo dõi." },
     compare: { eyebrow: "SO SÁNH KHU VỰC", heading: "Đối chiếu", accent: "các tỉnh thành.", description: "So sánh AQI và thành phần bụi, khí giữa các khu vực." },
     guide: { eyebrow: "CẨM NANG AIRWATCH", heading: "Hiểu đúng", accent: "chất lượng không khí.", description: "Giải thích AQI, bụi mịn, biểu đồ và cách đọc dữ liệu trên bản đồ." },
   };
   const pageContent = viewContent[activeView];
+  const changeView = (view: DashboardView) => {
+    if (view === activeView) return;
+    runViewTransition(() => setActiveView(view));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const formattedDate = useMemo(
     () =>
@@ -502,8 +582,7 @@ export default function Home() {
         year: "numeric",
         timeZone: "Asia/Bangkok",
       })
-        .format(new Date())
-        .toUpperCase(),
+        .format(new Date()),
     []
   );
 
@@ -526,22 +605,22 @@ export default function Home() {
         </a>
 
         <div className="aw-nav-label">KHÔNG GIAN</div>
-        <button type="button" className={`aw-nav-item ${activeView === "overview" ? "selected" : ""}`} onClick={() => setActiveView("overview")}>
+        <button type="button" className={`aw-nav-item ${activeView === "overview" ? "selected" : ""}`} onClick={() => changeView("overview")}>
           <Activity size={17} /> Tổng quan
         </button>
-        <button type="button" className={`aw-nav-item ${activeView === "indices" ? "selected" : ""}`} onClick={() => setActiveView("indices")}>
+        <button type="button" className={`aw-nav-item ${activeView === "indices" ? "selected" : ""}`} onClick={() => changeView("indices")}>
           <Sparkles size={17} /> Chỉ số & Khuyến nghị
         </button>
-        <button type="button" className={`aw-nav-item ${activeView === "chart" ? "selected" : ""}`} onClick={() => setActiveView("chart")}>
+        <button type="button" className={`aw-nav-item ${activeView === "chart" ? "selected" : ""}`} onClick={() => changeView("chart")}>
           <CalendarDays size={17} /> Lịch sử & Dự báo
         </button>
-        <button type="button" className={`aw-nav-item ${activeView === "map" ? "selected" : ""}`} onClick={() => setActiveView("map")}>
+        <button type="button" className={`aw-nav-item ${activeView === "map" ? "selected" : ""}`} onClick={() => changeView("map")}>
           <MapIcon size={17} /> Bản đồ
         </button>
-        <button type="button" className={`aw-nav-item ${activeView === "compare" ? "selected" : ""}`} onClick={() => setActiveView("compare")}>
+        <button type="button" className={`aw-nav-item ${activeView === "compare" ? "selected" : ""}`} onClick={() => changeView("compare")}>
           <BarChart3 size={17} /> So sánh điểm đo
         </button>
-        <button type="button" className={`aw-nav-item ${activeView === "guide" ? "selected" : ""}`} onClick={() => setActiveView("guide")}>
+        <button type="button" className={`aw-nav-item ${activeView === "guide" ? "selected" : ""}`} onClick={() => changeView("guide")}>
           <BookOpen size={17} /> Hướng dẫn đọc dữ liệu
         </button>
 
@@ -619,50 +698,99 @@ export default function Home() {
 
         {/* Mobile quick navigation bar */}
         <nav className="aw-mobile-nav" aria-label="Điều hướng nhanh">
-          <button type="button" className={activeView === "overview" ? "active" : ""} onClick={() => setActiveView("overview")}>Tổng quan</button>
-          <button type="button" className={activeView === "indices" ? "active" : ""} onClick={() => setActiveView("indices")}>Chỉ số</button>
-          <button type="button" className={activeView === "chart" ? "active" : ""} onClick={() => setActiveView("chart")}>Biểu đồ</button>
-          <button type="button" className={activeView === "map" ? "active" : ""} onClick={() => setActiveView("map")}>Bản đồ</button>
-          <button type="button" className={activeView === "compare" ? "active" : ""} onClick={() => setActiveView("compare")}>So sánh</button>
-          <button type="button" className={activeView === "guide" ? "active" : ""} onClick={() => setActiveView("guide")}>Hướng dẫn</button>
+          <button type="button" className={activeView === "overview" ? "active" : ""} onClick={() => changeView("overview")}>Tổng quan</button>
+          <button type="button" className={activeView === "indices" ? "active" : ""} onClick={() => changeView("indices")}>Chỉ số</button>
+          <button type="button" className={activeView === "chart" ? "active" : ""} onClick={() => changeView("chart")}>Biểu đồ</button>
+          <button type="button" className={activeView === "map" ? "active" : ""} onClick={() => changeView("map")}>Bản đồ</button>
+          <button type="button" className={activeView === "compare" ? "active" : ""} onClick={() => changeView("compare")}>So sánh</button>
+          <button type="button" className={activeView === "guide" ? "active" : ""} onClick={() => changeView("guide")}>Hướng dẫn</button>
           <Link href="/admin">Quản trị</Link>
         </nav>
 
         <div className="aw-content" id="top-overview">
-          <section className="aw-page-intro">
-            <div>
-              <div className="aw-eyebrow">
-                <span>{pageContent.eyebrow} · {formattedDate}</span>
-                <span className="aw-eyebrow-line" />
+          {activeView === "overview" ? (
+            <>
+              <SkyHero
+                stationId={selectedStation.id}
+                stationName={selectedStation.name}
+                statusKey={initialLoading ? "moderate" : status.color}
+                statusLabel={initialLoading ? "đang được đo" : status.label}
+                statusColor={aqiColorHex(reading.aqi)}
+                advice={initialLoading ? "Đang lấy dữ liệu mô hình mới nhất cho khu vực này." : status.advice}
+                pm25={initialLoading ? 0 : reading.pm25}
+                meta={
+                  <>
+                    <span>{formattedDate}</span>
+                    <span>Cập nhật {formatUpdated(reading.updatedAt)}</span>
+                  </>
+                }
+                actions={
+                  <>
+                    <Magnetic>
+                <button
+                  className="aw-action-btn"
+                  onClick={locateNearest}
+                  disabled={locating}
+                  title="Tìm điểm đo gần vị trí hiện tại của bạn"
+                >
+                  <LocateFixed size={15} className={locating ? "aw-spin" : ""} />
+                  <span>{locating ? "Đang định vị…" : "Gần tôi nhất"}</span>
+                </button>
+              </Magnetic>
+              <Magnetic>
+                <button
+                  className="aw-refresh"
+                  onClick={() => void refresh(true)}
+                  disabled={refreshing}
+                >
+                  <RefreshCw size={15} className={refreshing ? "aw-spin" : ""} />
+                  <span>{refreshing ? "Đang cập nhật" : "Cập nhật"}</span>
+                </button>
+              </Magnetic>
+                  </>
+                }
+              />
+              <AqiMarquee stations={stations} readings={readings} activeId={activeId} onSelect={setSelectedId} />
+            </>
+          ) : (
+            <section className="aw-page-intro">
+              <div key={activeView}>
+                <p className="aw-intro-date">{formattedDate}</p>
+                <h1>
+                  <SplitReveal text={`${pageContent.heading} ${pageContent.accent}`} />
+                </h1>
+                <p>{pageContent.description}</p>
               </div>
-              <h1>{pageContent.heading} <em>{pageContent.accent}</em></h1>
-              <p>{pageContent.description}</p>
-            </div>
-            <div className="aw-intro-actions">
-              <button
-                className="aw-action-btn"
-                onClick={locateNearest}
-                disabled={locating}
-                title="Tìm điểm đo gần vị trí hiện tại của bạn"
-              >
-                <LocateFixed size={15} className={locating ? "aw-spin" : ""} />
-                <span>{locating ? "Đang định vị…" : "Gần tôi nhất"}</span>
-              </button>
-              <button
-                className="aw-refresh"
-                onClick={() => void refresh(true)}
-                disabled={refreshing}
-              >
-                <RefreshCw size={15} className={refreshing ? "aw-spin" : ""} />
-                <span>{refreshing ? "Đang cập nhật" : "Cập nhật"}</span>
-              </button>
-            </div>
-          </section>
+              <div className="aw-intro-actions">
+                <Magnetic>
+                <button
+                  className="aw-action-btn"
+                  onClick={locateNearest}
+                  disabled={locating}
+                  title="Tìm điểm đo gần vị trí hiện tại của bạn"
+                >
+                  <LocateFixed size={15} className={locating ? "aw-spin" : ""} />
+                  <span>{locating ? "Đang định vị…" : "Gần tôi nhất"}</span>
+                </button>
+              </Magnetic>
+              <Magnetic>
+                <button
+                  className="aw-refresh"
+                  onClick={() => void refresh(true)}
+                  disabled={refreshing}
+                >
+                  <RefreshCw size={15} className={refreshing ? "aw-spin" : ""} />
+                  <span>{refreshing ? "Đang cập nhật" : "Cập nhật"}</span>
+                </button>
+              </Magnetic>
+              </div>
+            </section>
+          )}
 
           {activeView === "overview" && <section className="aw-overview-grid">
-            <article className={`aw-card aw-aqi-card ${status.color}`}>
+            <article className={`aw-card aw-aqi-card ${status.color} ${initialLoading ? "is-loading" : ""}`} aria-busy={initialLoading}>
               <div className="aw-card-top">
-                <span className="aw-kicker">CHỈ SỐ CHẤT LƯỢNG KHÔNG KHÍ</span>
+                <span className="aw-kicker">Chỉ số chất lượng không khí</span>
                 <div className="aw-card-badges">
                   <button
                     className={`aw-pin-btn ${favoriteId === selectedStation.id ? "pinned" : ""}`}
@@ -681,7 +809,7 @@ export default function Home() {
                   </button>
                   <span className="aw-location-tag">
                     <MapPin size={12} />
-                    {selectedStation.name === selectedStation.city ? "TỈNH / THÀNH PHỐ" : selectedStation.city}
+                    {selectedStation.name === selectedStation.city ? "Tỉnh, thành phố" : selectedStation.city}
                     {nearestInfo?.stationId === selectedStation.id && (
                       <em className="aw-dist-badge">~{nearestInfo.distanceKm} km</em>
                     )}
@@ -691,9 +819,9 @@ export default function Home() {
               <div className="aw-aqi-layout">
                 <AqiGauge value={reading.aqi} status={status} />
                 <div className="aw-aqi-info">
-                  <div className={`aw-status-pill ${status.color}`}>
+                  <div className={`aw-status-pill ${initialLoading ? "" : status.color}`}>
                     <i />
-                    {status.label} ({status.range})
+                    {initialLoading ? "Đang tải dữ liệu…" : `${status.label} (${status.range})`}
                   </div>
                   <h2>{selectedStation.name}</h2>
                   <p>{status.advice}</p>
@@ -717,10 +845,9 @@ export default function Home() {
               </div>
             </article>
 
-            <article className="aw-card aw-pm-card">
+            <article className={`aw-card aw-pm-card ${initialLoading ? "is-loading" : ""}`} aria-busy={initialLoading}>
               <div className="aw-card-top">
-                <span className="aw-kicker">HẠT BỤI MỊN</span>
-                <span className="aw-small-badge">PM2.5</span>
+                <span className="aw-kicker">Bụi mịn PM2.5</span>
               </div>
               <div className="aw-pm-heading">
                 <strong>{reading.pm25.toFixed(1)}</strong>
@@ -806,10 +933,98 @@ export default function Home() {
                 <BellRing size={14} />
                 {notificationsEnabled ? "Đang báo" : "Bật thông báo"}
               </button>
-              <button type="button" className="aw-alert-map-link" onClick={() => setActiveView("map")}>
+              <button type="button" className="aw-alert-map-link" onClick={() => changeView("map")}>
                 {alertStations.length ? "Xem bản đồ" : "Ngưỡng AQI"} <ArrowRight size={14} />
               </button>
             </div>
+          </section>}
+
+          {activeView === "overview" && <section className="aw-overview-lower">
+            <article className="aw-card aw-forecast-card">
+              <div className="aw-section-head aw-compact-head">
+                <div>
+                  <span className="aw-kicker">24 giờ tới ở {selectedStation.name}</span>
+                  <h2>Diễn biến AQI dự kiến</h2>
+                  <p className="aw-panel-note">Mỗi cột là một giờ; màu theo mức US AQI. Dự báo mô hình, chỉ để tham khảo.</p>
+                </div>
+                <button type="button" className="aw-ghost-link" onClick={() => { setRange("forecast"); setActiveView("chart"); }}>
+                  Xem biểu đồ <ArrowRight size={14} />
+                </button>
+              </div>
+              {nextHours.length ? (
+                <div className="aw-hour-strip" role="list" aria-label="AQI dự kiến theo giờ">
+                  {nextHours.map((point, index) => {
+                    const inBest = bestWindow !== null && index >= bestWindow.startIndex && index <= bestWindow.endIndex;
+                    const hour = String((parseBangkokTime(point.time).getUTCHours() + 7) % 24).padStart(2, "0");
+                    return (
+                      <div role="listitem" className={`aw-hour ${inBest ? "is-best" : ""} ${index === 0 ? "is-now" : ""}`} key={point.time} title={`${hour}h · AQI ${point.aqi} · PM2.5 ${point.pm25.toFixed(1)} µg/m³`}>
+                        <span className="aw-hour-value">{point.aqi}</span>
+                        <span className="aw-hour-track">
+                          <i style={{ height: `${Math.max(6, (point.aqi / stripMax) * 100)}%`, background: aqiColorHex(point.aqi) }} />
+                        </span>
+                        <span className="aw-hour-label">{index === 0 ? "Nay" : `${hour}h`}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="aw-live-empty">Chưa có chuỗi dự báo cho khu vực này.</p>
+              )}
+              <div className="aw-best-window">
+                <Sun size={16} />
+                {bestWindow ? (
+                  <span>
+                    Khung giờ không khí tốt nhất:{" "}
+                    <strong>
+                      {new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(parseBangkokTime(nextHours[bestWindow.startIndex].time))}
+                      {" – "}
+                      {new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).format(new Date(parseBangkokTime(nextHours[bestWindow.endIndex].time).getTime() + 3_600_000))}
+                    </strong>{" "}
+                    · AQI trung bình ~{bestWindow.avgAqi} ({aqiLabel(bestWindow.avgAqi).shortLabel})
+                  </span>
+                ) : (
+                  <span>Chưa đủ dữ liệu dự báo để gợi ý khung giờ ra ngoài.</span>
+                )}
+              </div>
+            </article>
+
+            <article className="aw-card aw-picker-card">
+              <div className="aw-section-head aw-compact-head">
+                <div>
+                  <span className="aw-kicker">Chọn khu vực ({stations.length} tỉnh, thành phố)</span>
+                  <h2>Xếp hạng hiện tại</h2>
+                </div>
+              </div>
+              <div className="aw-picker-tools">
+                <label className="aw-map-search">
+                  <Search size={15} />
+                  <input type="search" value={pickerQuery} onChange={event => setPickerQuery(event.target.value)} placeholder="Tìm tỉnh/thành…" aria-label="Tìm tỉnh thành" />
+                </label>
+                <div className="aw-segmented" role="group" aria-label="Sắp xếp danh sách">
+                  <button type="button" className={pickerSort === "aqi-desc" ? "active" : ""} aria-pressed={pickerSort === "aqi-desc"} onClick={() => setPickerSort("aqi-desc")}>AQI cao</button>
+                  <button type="button" className={pickerSort === "aqi-asc" ? "active" : ""} aria-pressed={pickerSort === "aqi-asc"} onClick={() => setPickerSort("aqi-asc")}>AQI thấp</button>
+                  <button type="button" className={pickerSort === "name" ? "active" : ""} aria-pressed={pickerSort === "name"} onClick={() => setPickerSort("name")}>A–Z</button>
+                </div>
+              </div>
+              <div className="aw-picker-list">
+                {pickerStations.map(station => {
+                  const item = readings[station.id];
+                  const itemStatus = item ? aqiLabel(item.aqi) : null;
+                  return (
+                    <button type="button" key={station.id} className={`aw-picker-row ${station.id === activeId ? "active" : ""}`} onClick={() => setSelectedId(station.id)} aria-current={station.id === activeId ? "true" : undefined}>
+                      <span className="aw-picker-name">
+                        {station.id === favoriteId && <Star size={12} fill="currentColor" className="aw-picker-star" />}
+                        {stationDisplayLabel(station)}
+                        {item && item.source !== "live" && <small>{item.source === "stale" ? "bản lưu" : "minh họa"}</small>}
+                      </span>
+                      <span className="aw-picker-level">{itemStatus?.shortLabel ?? "Đang tải"}</span>
+                      <span className="aw-picker-aqi" style={{ background: aqiColorHex(item?.aqi) }}>{item?.aqi ?? "—"}</span>
+                    </button>
+                  );
+                })}
+                {pickerStations.length === 0 && <p className="aw-map-empty">Không tìm thấy tỉnh/thành phù hợp.</p>}
+              </div>
+            </article>
           </section>}
 
           {/* Multi-pollutant breakdown & health guidance */}
@@ -817,7 +1032,7 @@ export default function Home() {
             <article className="aw-card aw-pollutants-card">
               <div className="aw-section-head aw-compact-head">
                 <div>
-                  <span className="aw-kicker">THÀNH PHẦN KHÍ QUYỂN CHI TIẾT</span>
+                  <span className="aw-kicker">Thành phần không khí</span>
                   <h2>Chỉ số các chất ô nhiễm khác</h2>
                   <p className="aw-panel-note">
                     Số lớn là giá trị giờ gần nhất. Thanh dùng trung bình trượt 24 giờ; O₃ cần
@@ -881,7 +1096,7 @@ export default function Home() {
             <article className="aw-card aw-health-card">
               <div className="aw-section-head aw-compact-head">
                 <div>
-                  <span className="aw-kicker">KHUYẾN NGHỊ SỨC KHỎE</span>
+                  <span className="aw-kicker">Khuyến nghị sức khỏe</span>
                   <h2>Hành động phù hợp</h2>
                 </div>
                 <HeartPulse size={18} className="aw-health-icon" />
@@ -910,7 +1125,7 @@ export default function Home() {
           {activeView === "chart" && <section id="trend-section" className="aw-card aw-chart-card">
             <div className="aw-section-head">
               <div>
-                <span className="aw-kicker">DIỄN BIẾN & DỰ BÁO THEO GIỜ</span>
+                <span className="aw-kicker">Diễn biến và dự báo theo giờ</span>
                 <h2>Diễn biến không khí theo giờ</h2>
                 <p>
                   {chartMode === "aqi"
@@ -1012,6 +1227,7 @@ export default function Home() {
               <AirChart
                 data={chartData}
                 mode={chartMode}
+                nowTimeIso={range === "forecast" ? new Date(nowMs).toISOString() : undefined}
                 alertThreshold={alertThreshold}
               />
             </Suspense>
@@ -1040,7 +1256,7 @@ export default function Home() {
             </Suspense>
             <aside className="aw-side-stat">
               <div className="aw-side-stat-head">
-                <span className="aw-kicker">TOÀN CẢNH KHU VỰC</span>
+                <span className="aw-kicker">Toàn cảnh khu vực</span>
                 <Compass size={18} />
               </div>
               <h3>
@@ -1048,18 +1264,24 @@ export default function Home() {
                 <small> điểm</small>
               </h3>
               <p>đang được theo dõi tại {cityCounts.length} tỉnh/thành</p>
-              <div className="aw-city-list">
-                {cityCounts.map(([city, count], index) => (
-                  <div className="aw-city-line" key={city}>
-                    <span className={`aw-city-dot ${index % 2 ? "hcm" : "hanoi"}`} />
-                    <span>{city}</span>
-                    <strong>{count}</strong>
+              <div className="aw-level-dist" aria-label="Phân bố mức AQI các điểm có dữ liệu mới">
+                <div className="aw-level-bar">
+                  {levelDistribution.filter(level => level.count > 0).map(level => (
+                    <i key={level.range} style={{ flexGrow: level.count, background: level.color }} title={`${level.label}: ${level.count}`} />
+                  ))}
+                  {liveTotal === 0 && <i style={{ flexGrow: 1, background: "#e3e9ef" }} />}
+                </div>
+                {levelDistribution.map(level => (
+                  <div className={`aw-city-line ${level.count ? "" : "is-zero"}`} key={level.range}>
+                    <span className="aw-city-dot" style={{ background: level.color }} />
+                    <span>{level.label} <small>({level.range})</small></span>
+                    <strong>{level.count}</strong>
                   </div>
                 ))}
               </div>
               <div className="aw-stat-divider" />
               <div className="aw-most-polluted">
-                <span className="aw-kicker">AQI CAO NHẤT HIỆN TẠI</span>
+                <span className="aw-kicker">Nơi có AQI cao nhất lúc này</span>
                 {rankedStations.length > 0 ? (
                   rankedStations.slice(0, 3).map(station => (
                     <button key={station.id} onClick={() => setSelectedId(station.id)}>
@@ -1084,7 +1306,7 @@ export default function Home() {
           {activeView === "compare" && <section id="compare-section" className="aw-card aw-compare-card">
             <div className="aw-section-head">
               <div>
-                <span className="aw-kicker">SO SÁNH TRỰC TIẾP</span>
+                <span className="aw-kicker">So sánh trực tiếp</span>
                 <h2>Đối chiếu giữa các điểm đo</h2>
                 <p>Đặt nhiều tỉnh/thành cạnh nhau để xem nơi nào có AQI cao hơn và mức chênh lệch hiện tại.</p>
               </div>
@@ -1148,41 +1370,53 @@ export default function Home() {
                 </thead>
                 <tbody>
                   {comparedStations.map(station => {
-                    const item = readings[station.id] ?? buildSampleAir(station);
-                    const itemStatus = aqiLabel(item.aqi);
+                    const item = readings[station.id];
+                    const itemStatus = item ? aqiLabel(item.aqi) : null;
+                    const unit = (value: number | undefined) => (typeof value === "number" ? `${value.toFixed(1)} µg/m³` : "—");
                     return (
                       <tr
                         key={station.id}
                         className={station.id === activeId ? "is-active-row" : ""}
                         onClick={() => setSelectedId(station.id)}
+                        onKeyDown={event => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setSelectedId(station.id);
+                          }
+                        }}
+                        tabIndex={0}
+                        aria-selected={station.id === activeId}
                       >
                         <td>
                           <strong>{station.name}</strong>
                         </td>
                         <td>
-                          <span
-                            className="aw-table-aqi"
-                            style={{ color: aqiColorHex(item.aqi) }}
-                          >
-                            {item.aqi}
+                          <span className="aw-table-aqi" style={{ color: aqiColorHex(item?.aqi) }}>
+                            {item?.aqi ?? "—"}
                           </span>
                         </td>
                         <td>
-                          <span className={`aw-status-pill ${itemStatus.color}`}>
-                            <i />
-                            {itemStatus.shortLabel}
-                          </span>
+                          {itemStatus ? (
+                            <span className={`aw-status-pill ${itemStatus.color}`}>
+                              <i />
+                              {itemStatus.shortLabel}
+                            </span>
+                          ) : (
+                            "Đang tải"
+                          )}
                         </td>
-                        <td>{item.pm25.toFixed(1)} µg/m³</td>
-                        <td>{item.pollutants.pm10 ?? "—"} µg/m³</td>
-                        <td>{item.pollutants.no2 ?? "—"} µg/m³</td>
-                        <td>{item.pollutants.o3 ?? "—"} µg/m³</td>
+                        <td>{unit(item?.pm25)}</td>
+                        <td>{unit(item?.pollutants.pm10)}</td>
+                        <td>{unit(item?.pollutants.no2)}</td>
+                        <td>{unit(item?.pollutants.o3)}</td>
                         <td>
-                          {item.source === "live"
-                            ? "Mô hình"
-                            : item.source === "stale"
-                              ? "Bản lưu"
-                              : "Minh họa"}
+                          {!item
+                            ? "—"
+                            : item.source === "live"
+                              ? "Mô hình"
+                              : item.source === "stale"
+                                ? "Bản lưu"
+                                : "Minh họa"}
                         </td>
                       </tr>
                     );
@@ -1196,7 +1430,7 @@ export default function Home() {
             <header className="aw-guide-lead">
               <span className="aw-guide-lead-icon"><BookOpen size={23} /></span>
               <div>
-                <span className="aw-kicker">CẨM NANG AIRWATCH</span>
+                <span className="aw-kicker">Cẩm nang AirWatch</span>
                 <h2>Đọc con số, hiểu bầu trời</h2>
                 <p>Các ghi chú ngắn để bạn biết chỉ số đang nói gì, dữ liệu đến từ đâu và nên so sánh thế nào.</p>
               </div>

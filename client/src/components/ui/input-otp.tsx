@@ -42,7 +42,8 @@ function InputOTPSlot({
   index: number;
 }) {
   const inputOTPContext = React.useContext(OTPInputContext);
-  const { char, hasFakeCaret, isActive } = inputOTPContext?.slots[index] ?? {};
+  const slot = (inputOTPContext as { slots?: Array<{ char: string | null; hasFakeCaret: boolean; isActive: boolean }> } | null)?.slots?.[index];
+  const { char, hasFakeCaret, isActive } = slot ?? { char: null, hasFakeCaret: false, isActive: false };
 
   return (
     <div

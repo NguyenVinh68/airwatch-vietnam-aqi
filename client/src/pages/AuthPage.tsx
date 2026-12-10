@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "wouter";
-import { Activity, ArrowLeft, KeyRound, Mail, MapPin, UserRound } from "lucide-react";
+import { Activity, ArrowLeft, KeyRound, LogOut, Mail, MapPin, UserRound } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 
 export default function AuthPage() {
   const [, setLocation] = useLocation();
   const utils = trpc.useUtils();
+  const auth = useAuth();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -93,6 +95,24 @@ export default function AuthPage() {
               </div>
             </header>
           )}
+          {auth.user && !login.isPending && !register.isPending ? (
+            <div className="aw-auth-form-body aw-auth-signed-in">
+              <span className="aw-auth-eyebrow">ĐÃ ĐĂNG NHẬP</span>
+              <h1>Xin chào, {auth.user.name}</h1>
+              <p className="aw-auth-lede">
+                Bạn đang dùng tài khoản <strong>{auth.user.email}</strong> với quyền{" "}
+                {auth.user.role === "admin" ? "quản trị" : "xem dashboard"}.
+              </p>
+              <div className="aw-auth-signed-actions">
+                <Link href={auth.user.role === "admin" ? "/admin" : "/"} className="aw-auth-submit">
+                  {auth.user.role === "admin" ? "Mở trang quản trị" : "Về dashboard"}
+                </Link>
+                <button type="button" className="aw-secondary-button" onClick={() => void auth.logout().catch(error => toast.error(error.message))}>
+                  <LogOut size={15} /> Đăng xuất để đổi tài khoản
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="aw-auth-form-body" key={mode}>
             {mode === "login" && <>
               <span className="aw-auth-eyebrow">TÀI KHOẢN AIRWATCH</span>
@@ -134,6 +154,7 @@ export default function AuthPage() {
               </button>
             </div>
           </div>
+          )}
         </section>
       </div>
     </main>

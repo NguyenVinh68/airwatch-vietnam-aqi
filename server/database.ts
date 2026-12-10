@@ -48,6 +48,13 @@ db.exec(`
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS sessions_user_id ON sessions(user_id);
 `);
 
 type StationRow = {
@@ -268,4 +275,21 @@ export function getOrCreateSetting(key: string, factory: () => string): string {
     | { value: string }
     | undefined;
   return stored?.value ?? value;
+}
+
+/** Server-side session records let logout revoke a cookie before it expires. */
+export function createSessionRecord(id: string, userId: number, expiresAt: number) {
+  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
+  db.prepare("INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)").run(id, userId, expiresAt);
+}
+
+export function findActiveSession(id: string): { userId: number; expiresAt: number } | undefined {
+  const row = db
+    .prepare("SELECT user_id AS userId, expires_at AS expiresAt FROM sessions WHERE id = ? AND expires_at > ?")
+    .get(id, Date.now()) as { userId: number; expiresAt: number } | undefined;
+  return row ? { userId: Number(row.userId), expiresAt: Number(row.expiresAt) } : undefined;
+}
+
+export function deleteSessionRecord(id: string): boolean {
+  return db.prepare("DELETE FROM sessions WHERE id = ?").run(id).changes > 0;
 }

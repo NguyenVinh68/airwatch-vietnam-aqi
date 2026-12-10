@@ -14,7 +14,9 @@ export async function createAirWatchWorkbook(input: {
   });
 
   if (!response.ok) {
-    throw new Error("Excel export request failed");
+    // Surface the server's Vietnamese message (e.g. rate limit) instead of a generic failure.
+    const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
+    throw new Error(typeof body?.message === "string" ? body.message : "Không thể tạo tệp Excel. Hãy thử lại.");
   }
 
   return response.arrayBuffer();
