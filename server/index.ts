@@ -1,9 +1,9 @@
 import "dotenv/config";
-import express from "express";
 import { createServer as createHttpServer } from "node:http";
 import { resolve } from "node:path";
 import { createServer as createViteServer } from "vite";
 import { createApp } from "./app";
+import { serveClient } from "./static";
 
 const app = createApp();
 const server = createHttpServer(app);
@@ -20,11 +20,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const publicDir = resolve(process.cwd(), process.env.VERCEL === "1" ? "public" : "dist/public");
-    app.use(express.static(publicDir, { index: false, maxAge: "1h" }));
-    app.use((req, res, next) => {
-      if (req.method !== "GET" || req.path.startsWith("/api/")) return next();
-      res.sendFile(resolve(publicDir, "index.html"));
-    });
+    serveClient(app, publicDir);
   }
 
   const port = Number(process.env.PORT || 3000);

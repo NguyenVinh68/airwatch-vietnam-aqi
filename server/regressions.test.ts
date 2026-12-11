@@ -96,3 +96,42 @@ describe("hardening added after the 2026-12 review", () => {
     expect(findBestOutdoorWindow(rows, 0)).toBeNull();
   });
 });
+
+describe("serving the built client", () => {
+  it("never lets a stale index.html survive a deploy, and 404s missing assets", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const express = (await import("express")).default;
+    const { serveClient } = await import("./static");
+
+    const dir = mkdtempSync(join(tmpdir(), "airwatch-static-"));
+    mkdirSync(join(dir, "assets"));
+    writeFileSync(join(dir, "index.html"), '<script type="module" src="/assets/index-new.js"></script>');
+    writeFileSync(join(dir, "assets", "index-new.js"), "export {};");
+
+    const app = express();
+    serveClient(app, dir);
+    const server = app.listen(0);
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const shell = await fetch(`${base}/admin`);
+      expect(shell.status).toBe(200);
+      expect(shell.headers.get("etag")).toBeNull();
+      expect(shell.headers.get("last-modified")).toBeNull();
+      expect(shell.headers.get("cache-control")).toBe("no-cache");
+
+      const asset = await fetch(`${base}/assets/index-new.js`);
+      expect(asset.headers.get("content-type")).toMatch(/javascript/);
+      expect(asset.headers.get("cache-control")).toContain("immutable");
+
+      // An old bundle name requested by a cached page must not come back as HTML.
+      const stale = await fetch(`${base}/assets/index-old.js`);
+      expect(stale.status).toBe(404);
+      expect(stale.headers.get("content-type") ?? "").not.toMatch(/html/);
+      expect((await fetch(`${base}/favicon.ico`)).status).toBe(404);
+    } finally {
+      server.close();
+    }
+  });
+});
