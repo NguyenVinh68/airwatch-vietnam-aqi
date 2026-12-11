@@ -66,7 +66,7 @@ Hãy xem đây là dữ liệu ước tính và so sánh xu hướng theo thời
 - **Vite 7** – phát triển và build frontend
 - **Express 4** – máy chủ Node.js
 - **tRPC + Zod** – giao tiếp client/server có kiểm tra kiểu và dữ liệu đầu vào
-- **SQLite** – lưu tài khoản và điểm theo dõi trên môi trường local
+- **TiDB** (giao thức MySQL, qua `mysql2`) – lưu tài khoản, phiên đăng nhập và điểm theo dõi
 - **Leaflet + OpenStreetMap** – bản đồ tương tác
 - **ExcelJS** – tạo bảng tính Excel có định dạng
 - **Vitest + TypeScript** – kiểm tra tự động và kiểu dữ liệu
@@ -83,7 +83,7 @@ airwatch-vietnam-aqi/
 │   ├── auth.ts              # Đăng ký, đăng nhập và phiên
 │   ├── rate-limit.ts        # Giới hạn tần suất (đăng nhập, đăng ký, xuất Excel)
 │   ├── export-excel.ts      # Tạo workbook Excel phía server
-│   ├── database.ts          # SQLite
+│   ├── database.ts          # TiDB / MySQL (mysql2)
 │   ├── routers.ts            # Các router tRPC
 │   ├── airwatch.ts           # Nghiệp vụ dữ liệu chất lượng không khí
 │   ├── index.ts              # Điểm chạy server local
@@ -102,6 +102,7 @@ airwatch-vietnam-aqi/
 - Node.js **22.13 trở lên**
 - Corepack và pnpm **10**
 - Kết nối Internet để lấy dữ liệu và bản đồ nền
+- Một database **TiDB** (khuyên dùng TiDB Cloud Serverless, có gói miễn phí) hoặc MySQL 8 chạy trên máy
 
 ### Các bước
 
@@ -110,19 +111,22 @@ git clone https://github.com/NguyenVinh68/airwatch-vietnam-aqi.git
 cd airwatch-vietnam-aqi
 corepack enable
 corepack pnpm install --frozen-lockfile
+cp .env.example .env   # rồi điền DATABASE_URL
 corepack pnpm dev
 ~~~
 
 Mở [http://127.0.0.1:3000](http://127.0.0.1:3000). Server mặc định chỉ bind ở loopback. Có thể đặt cổng bằng biến `PORT`; chỉ đổi `HOST` nếu bạn chủ động muốn thiết bị khác truy cập.
 
-Database SQLite local tự tạo tại `data/airwatch.sqlite`. Sao lưu thư mục `data/` nếu muốn giữ tài khoản và thay đổi điểm theo dõi.
+Ứng dụng đọc `DATABASE_URL` từ file `.env`. Lần chạy đầu, server tự tạo các bảng (`users`, `air_stations`, `app_settings`, `sessions`) và nạp danh mục 34 tỉnh, thành. Không cần chạy migration thủ công.
+
+Lấy chuỗi kết nối TiDB Cloud: tạo cluster → **Connect** → chọn *General* → sao chép chuỗi dạng `mysql://user:password@gateway01.<region>.prod.aws.tidbcloud.com:4000/<db>`. Hãy tạo database riêng (ví dụ `CREATE DATABASE airwatch;`) và đặt tên đó ở cuối chuỗi. Kết nối tới `*.tidbcloud.com` tự bật TLS.
 
 ## 👤 Tài khoản và quản trị
 
 - Tạo tài khoản bằng mục đăng ký trong giao diện.
 - Tài khoản đầu tiên tạo trên một database local được cấp quyền quản trị; các tài khoản tiếp theo có quyền xem dashboard.
 - Khu quản trị dùng để quản lý các điểm theo dõi.
-- Mỗi máy/database có SQLite riêng nếu chưa cấu hình dùng chung.
+- Quyền quản trị dành cho người đăng ký đầu tiên được giành nguyên tử trong database, nên hai lượt đăng ký đồng thời không thể cùng thành admin.
 - Phiên đăng nhập là cookie ký HMAC, kèm bản ghi trong bảng `sessions`. Đăng xuất xóa bản ghi, nên cookie cũ bị vô hiệu ngay cả khi chưa hết hạn (7 ngày).
 - Đăng nhập (12 lần / 10 phút), đăng ký (5 lần / 10 phút) và xuất Excel (20 lần / 10 phút) bị giới hạn theo IP. Khi vượt giới hạn, API trả lỗi 429 kèm thông báo tiếng Việt.
 
@@ -136,7 +140,8 @@ corepack pnpm start
 ~~~
 
 - `check`: kiểm tra TypeScript.
-- `test`: chạy bộ kiểm tra tự động bằng Vitest.
+- `test`: chạy bộ kiểm tra tự động bằng Vitest. Các test cần database chỉ chạy khi có `TEST_DATABASE_URL` (MySQL 8 hoặc TiDB). Mỗi file test tự tạo rồi xóa một database tạm, không đụng dữ liệu thật:
+  `TEST_DATABASE_URL=mysql://root@127.0.0.1:3306 corepack pnpm test`
 - `build`: build giao diện và server Node.
 - `start`: chạy bản build production.
 
@@ -146,19 +151,20 @@ corepack pnpm start
 
 1. Import repository vào Vercel và giữ **Root Directory** tại thư mục gốc.
 2. Dùng lệnh build `pnpm run build:vercel` (đã khai báo trong `vercel.json`).
-3. Kiểm tra log triển khai và thử các đường dẫn API sau khi deploy.
+3. Vào **Settings → Environment Variables**, thêm `DATABASE_URL` (chuỗi kết nối TiDB) cho môi trường Production (và Preview nếu cần), rồi deploy lại.
+4. Mở `/api/health`: kết quả `{"status":"ok","database":"ok"}` nghĩa là server đã kết nối được TiDB. Nếu trả `503`, xem Runtime Logs để biết lỗi kết nối.
 
-> **Lưu trữ trên Vercel:** SQLite nằm trong `/tmp/airwatch`, là vùng lưu tạm của function. Tài khoản và thay đổi quản trị có thể mất khi instance bị thay thế. Nếu cần lưu dữ liệu ổn định trên website công khai, hãy chuyển sang database bền vững trước khi dựa vào dữ liệu production.
+> Nên chọn region TiDB gần region function trên Vercel (mặc định `iad1`, Mỹ) để giảm độ trễ mỗi truy vấn.
 
 ## 🧩 Giới hạn và việc cần làm
 
 - Dữ liệu CAMS là dữ liệu mô hình, không phải phép đo cảm biến tại chỗ.
-- SQLite local phù hợp cho demo; môi trường serverless cần database bền vững để lưu lâu dài.
 - Giao diện kiểm tra dữ liệu định kỳ không có nghĩa nhà cung cấp cập nhật mô hình mỗi 10 phút.
-- Có thể bổ sung nguồn cảm biến đã xác thực, lịch sử dài hạn và database production.
+- Có thể bổ sung nguồn cảm biến đã xác thực và lịch sử chất lượng không khí dài hạn.
 - Dịch vụ bản đồ và dữ liệu bên ngoài tuân theo điều khoản sử dụng riêng.
 - Bộ đếm giới hạn tần suất nằm trong bộ nhớ của từng process. Trên Vercel, mỗi instance đếm riêng, nên đây là lớp bảo vệ cơ bản, chưa thay được Vercel Firewall hoặc bộ đếm dùng chung (Redis).
-- Trên Vercel, bảng `sessions` cũng nằm trong SQLite tạm, nên người dùng có thể bị đăng xuất khi instance bị thay thế.
+- Schema được tạo bằng `CREATE TABLE IF NOT EXISTS` khi khởi động. Khi cần đổi cấu trúc bảng về sau, nên chuyển sang công cụ migration có phiên bản.
+- Dữ liệu SQLite cũ (`data/airwatch.sqlite`) không được chuyển tự động sang TiDB.
 
 ## 🗺️ Nguồn dữ liệu và ghi công
 

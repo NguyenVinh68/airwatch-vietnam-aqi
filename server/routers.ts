@@ -18,7 +18,7 @@ export const appRouter = router({
         }
         try {
           const account = await registerAccount(input);
-          issueSession(ctx.req, ctx.res, account.user.id);
+          await issueSession(ctx.req, ctx.res, account.user.id);
           return account;
         } catch (error) {
           if (error instanceof Error && error.message === "EMAIL_TAKEN") {
@@ -38,11 +38,11 @@ export const appRouter = router({
         }
         const user = await loginAccount(input.email, input.password);
         if (!user) throw new TRPCError({ code: "UNAUTHORIZED", message: "Email hoặc mật khẩu chưa đúng." });
-        issueSession(ctx.req, ctx.res, user.id);
+        await issueSession(ctx.req, ctx.res, user.id);
         return user;
       }),
-    logout: publicProcedure.mutation(({ ctx }) => {
-      clearSession(ctx.req, ctx.res);
+    logout: publicProcedure.mutation(async ({ ctx }) => {
+      await clearSession(ctx.req, ctx.res);
       return { success: true } as const;
     }),
   }),
