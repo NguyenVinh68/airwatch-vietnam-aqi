@@ -29,19 +29,19 @@ export const airwatchRouter = router({
   stations: publicProcedure.query(() => listStations(true)),
   admin: router({
     stations: adminProcedure.query(() => listStations(false)),
-    createStation: adminProcedure.input(stationInput).mutation(({ input }) => {
+    createStation: adminProcedure.input(stationInput).mutation(async ({ input }) => {
       try {
-        return createStation(input);
+        return await createStation(input);
       } catch (error) {
         return mapStationError(error);
       }
     }),
     updateStation: adminProcedure
       .input(z.object({ id: z.number().int().positive() }).extend(stationInput.shape))
-      .mutation(({ input }) => {
+      .mutation(async ({ input }) => {
         const { id, ...values } = input;
         try {
-          if (!updateStation(id, values)) throw new TRPCError({ code: "NOT_FOUND", message: "Không tìm thấy khu vực." });
+          if (!(await updateStation(id, values))) throw new TRPCError({ code: "NOT_FOUND", message: "Không tìm thấy khu vực." });
           return { success: true };
         } catch (error) {
           return mapStationError(error);
@@ -49,16 +49,16 @@ export const airwatchRouter = router({
       }),
     toggleStationActive: adminProcedure
       .input(z.object({ id: z.number().int().positive(), active: z.boolean() }))
-      .mutation(({ input }) => {
-        if (!setStationActive(input.id, input.active)) {
+      .mutation(async ({ input }) => {
+        if (!(await setStationActive(input.id, input.active))) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Không tìm thấy khu vực." });
         }
         return { success: true };
       }),
-    deleteStation: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ input }) => {
-      if (!deleteStation(input.id)) throw new TRPCError({ code: "NOT_FOUND", message: "Không tìm thấy khu vực." });
+    deleteStation: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => {
+      if (!(await deleteStation(input.id))) throw new TRPCError({ code: "NOT_FOUND", message: "Không tìm thấy khu vực." });
       return { success: true };
     }),
-    seedSampleStations: adminProcedure.mutation(() => ({ success: true, added: seedMissingStations() })),
+    seedSampleStations: adminProcedure.mutation(async () => ({ success: true, added: await seedMissingStations() })),
   }),
 });

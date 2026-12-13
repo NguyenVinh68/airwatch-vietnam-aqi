@@ -49,7 +49,7 @@ describe("regressions fixed in the 2026-12 review", () => {
 });
 
 describe("hardening added after the 2026-12 review", () => {
-  it("revokes the server-side session on logout, so a copied cookie stops working", async () => {
+  it.skipIf(!process.env.DATABASE_URL)("revokes the server-side session on logout, so a copied cookie stops working", async () => {
     const server = createApp().listen(0, "127.0.0.1");
     await new Promise(resolve => server.once("listening", resolve));
     try {

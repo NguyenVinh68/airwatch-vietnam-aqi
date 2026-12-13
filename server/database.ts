@@ -1,10 +1,14 @@
-import { mkdirSync } from "node:fs";
-import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import mysql, { type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import { normalizeSearchText, sampleStations, type Station } from "../client/src/lib/air-quality";
 
-const require = createRequire(import.meta.url);
-const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
+/**
+ * Persistence on TiDB (MySQL wire protocol) through mysql2.
+ *
+ * Configure with DATABASE_URL, e.g. TiDB Cloud Serverless:
+ *   mysql://<user>:<password>@gateway01.<region>.prod.aws.tidbcloud.com:4000/airwatch
+ * TLS is on automatically for TiDB Cloud hosts; set DATABASE_SSL=true|false to override.
+ * Any MySQL 8 compatible server also works (the tests use a local MySQL).
+ */
 
 export type UserRole = "admin" | "user";
 export type AirwatchUser = {
@@ -15,47 +19,159 @@ export type AirwatchUser = {
 };
 export type StoredUser = AirwatchUser & { passwordSalt: string; passwordHash: string };
 
-const dataDir = resolve(process.env.AIRWATCH_DATA_DIR || (process.env.VERCEL === "1" ? "/tmp/airwatch" : "data"));
-mkdirSync(dataDir, { recursive: true });
-export const db = new DatabaseSync(
-  resolve(process.env.AIRWATCH_DB_PATH || resolve(dataDir, "airwatch.sqlite"))
-);
+type Executor = Pool | PoolConnection;
 
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    password_salt TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('admin', 'user')),
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-  CREATE TABLE IF NOT EXISTS air_stations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    city TEXT NOT NULL,
-    latitude REAL NOT NULL,
-    longitude REAL NOT NULL,
-    active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0, 1)),
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(name, city)
-  );
-  CREATE TABLE IF NOT EXISTS app_settings (
-    key TEXT PRIMARY KEY,
+let pool: Pool | null = null;
+let ready: Promise<void> | null = null;
+
+function databaseUrl(): string {
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) {
+    throw new Error(
+      "DATABASE_URL chưa được cấu hình. Đặt chuỗi kết nối TiDB (mysql://user:pass@host:4000/db) trong biến môi trường."
+    );
+  }
+  return url;
+}
+
+function useTls(url: string): boolean {
+  const flag = process.env.DATABASE_SSL?.trim().toLowerCase();
+  if (flag === "true" || flag === "1") return true;
+  if (flag === "false" || flag === "0") return false;
+  return /\.tidbcloud\.com(?::|\/|$)/i.test(new URL(url).host);
+}
+
+function getPool(): Pool {
+  if (pool) return pool;
+  const uri = databaseUrl();
+  pool = mysql.createPool({
+    uri,
+    // Serverless functions each hold their own pool: keep it small so many warm instances
+    // don't exhaust the cluster's connection limit.
+    connectionLimit: Number(process.env.DATABASE_POOL_SIZE || 5),
+    maxIdle: 2,
+    idleTimeout: 60_000,
+    enableKeepAlive: true,
+    waitForConnections: true,
+    charset: "utf8mb4",
+    timezone: "Z",
+    ssl: useTls(uri) ? { minVersion: "TLSv1.2", rejectUnauthorized: true } : undefined,
+  });
+  return pool;
+}
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(80) NOT NULL,
+    email VARCHAR(254) NOT NULL,
+    password_salt VARCHAR(64) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(10) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY users_email (email),
+    CONSTRAINT users_role CHECK (role IN ('admin', 'user'))
+  ) DEFAULT CHARSET = utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS air_stations (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    city VARCHAR(100) NOT NULL,
+    latitude DOUBLE NOT NULL,
+    longitude DOUBLE NOT NULL,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY air_stations_place (name, city)
+  ) DEFAULT CHARSET = utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS app_settings (
+    \`key\` VARCHAR(100) NOT NULL PRIMARY KEY,
     value TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS sessions (
-    id TEXT PRIMARY KEY,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    expires_at INTEGER NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
-  CREATE INDEX IF NOT EXISTS sessions_user_id ON sessions(user_id);
-`);
+  ) DEFAULT CHARSET = utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    id VARCHAR(64) NOT NULL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY sessions_user_id (user_id),
+    KEY sessions_expires_at (expires_at),
+    CONSTRAINT sessions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+  ) DEFAULT CHARSET = utf8mb4`,
+];
+
+const CATALOG_VERSION = "vn-provincial-catalog-2025-34-v2";
+
+/** Creates tables and the 34-province catalog once per process; every query awaits it. */
+function ensureReady(): Promise<void> {
+  if (!ready) {
+    ready = (async () => {
+      const db = getPool();
+      for (const statement of SCHEMA) await db.query(statement);
+      await seedCatalogIfEmpty();
+    })().catch(error => {
+      ready = null; // let the next request retry instead of caching a failed start-up
+      throw error;
+    });
+  }
+  return ready;
+}
+
+async function rows<T>(sql: string, params: unknown[] = [], executor?: Executor): Promise<T[]> {
+  if (!executor) await ensureReady();
+  const [result] = await (executor ?? getPool()).query<RowDataPacket[]>(sql, params);
+  return result as T[];
+}
+
+async function run(sql: string, params: unknown[] = [], executor?: Executor): Promise<ResultSetHeader> {
+  if (!executor) await ensureReady();
+  const [result] = await (executor ?? getPool()).execute<ResultSetHeader>(sql, params as never[]);
+  return result;
+}
+
+async function transaction<T>(work: (connection: PoolConnection) => Promise<T>): Promise<T> {
+  const connection = await getPool().getConnection();
+  try {
+    await connection.beginTransaction();
+    const result = await work(connection);
+    await connection.commit();
+    return result;
+  } catch (error) {
+    await connection.rollback().catch(() => undefined);
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+function isDuplicateKey(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: string }).code === "ER_DUP_ENTRY";
+}
+
+/**
+ * A new database gets the catalog with the same ids as the client's sample stations, so a
+ * reading cached in the browser before the API answers still points at the right province.
+ */
+async function seedCatalogIfEmpty() {
+  await transaction(async connection => {
+    const [[{ count }]] = await connection.query<RowDataPacket[]>("SELECT COUNT(*) AS count FROM air_stations");
+    if (Number(count) === 0) {
+      for (const station of sampleStations) {
+        await run(
+          "INSERT INTO air_stations (id, name, city, latitude, longitude, active) VALUES (?, ?, ?, ?, ?, 1)",
+          [station.id, station.name, station.city, station.latitude, station.longitude],
+          connection
+        );
+      }
+    }
+    await run(
+      "INSERT IGNORE INTO app_settings (`key`, value) VALUES ('station_catalog_version', ?)",
+      [CATALOG_VERSION],
+      connection
+    );
+  }).catch(error => {
+    // Two cold starts can seed at once; the loser hits the unique keys and simply moves on.
+    if (!isDuplicateKey(error)) throw error;
+  });
+}
 
 type StationRow = {
   id: number;
@@ -73,136 +189,71 @@ function stationFromRow(row: StationRow): Station {
     city: row.city,
     latitude: Number(row.latitude),
     longitude: Number(row.longitude),
-    active: Boolean(row.active),
+    active: Boolean(Number(row.active)),
   };
 }
 
-function transaction<T>(work: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const result = work();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-}
-
-function seedInitialStations() {
-  const count = db.prepare("SELECT COUNT(*) AS count FROM air_stations").get() as { count: number };
-  if (Number(count.count) > 0) return;
-  const insert = db.prepare(
-    "INSERT INTO air_stations (name, city, latitude, longitude, active) VALUES (?, ?, ?, ?, 1)"
-  );
-  transaction(() => {
-    for (const station of sampleStations) {
-      insert.run(station.name, station.city, station.latitude, station.longitude);
-    }
-  });
-}
-
-seedInitialStations();
-
-function migrateVietnamStationCatalog() {
-  const version = "vn-provincial-catalog-2025-34-v2";
-  const current = db.prepare("SELECT value FROM app_settings WHERE key = ?").get("station_catalog_version") as
-    | { value: string }
-    | undefined;
-  if (current?.value === version) return;
-
-  const update = db.prepare(
-    "UPDATE air_stations SET name = ?, city = ?, latitude = ?, longitude = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-  );
-  transaction(() => {
-    const park = db.prepare("UPDATE air_stations SET name = ?, city = ? WHERE id = ?");
-    for (const id of sampleStations.slice(0, 30).map(station => station.id)) {
-      const exists = db.prepare("SELECT id FROM air_stations WHERE id = ?").get(id);
-      if (exists) park.run(`__airwatch_catalog_${id}__`, "__catalog_migration__", id);
-    }
-
-    for (const station of sampleStations.slice(0, 30)) {
-      const id = station.id;
-      const exists = db.prepare("SELECT id FROM air_stations WHERE id = ?").get(id);
-      if (!exists) continue;
-      const duplicate = db
-        .prepare("SELECT id FROM air_stations WHERE name = ? AND city = ? AND id <> ?")
-        .get(station.name, station.city, id) as { id: number } | undefined;
-      if (duplicate) {
-        // A manually added station already represents this exact place; retain it and remove the old sample row.
-        db.prepare("DELETE FROM air_stations WHERE id = ?").run(id);
-        continue;
-      }
-      update.run(station.name, station.city, station.latitude, station.longitude, id);
-    }
-    const insertMissing = db.prepare(
-      "INSERT OR IGNORE INTO air_stations (name, city, latitude, longitude, active) VALUES (?, ?, ?, ?, 1)"
-    );
-    for (const station of sampleStations) {
-      insertMissing.run(station.name, station.city, station.latitude, station.longitude);
-    }
-    db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)").run(
-      "station_catalog_version",
-      version
-    );
-  });
-}
-
-migrateVietnamStationCatalog();
-
-export function getUserById(id: number): AirwatchUser | undefined {
-  const row = db.prepare("SELECT id, name, email, role FROM users WHERE id = ?").get(id) as
-    | AirwatchUser
-    | undefined;
+export async function getUserById(id: number): Promise<AirwatchUser | undefined> {
+  const [row] = await rows<AirwatchUser>("SELECT id, name, email, role FROM users WHERE id = ?", [id]);
   return row ? { ...row, id: Number(row.id) } : undefined;
 }
 
-export function getStoredUserByEmail(email: string): StoredUser | undefined {
-  const row = db
-    .prepare(
-      "SELECT id, name, email, role, password_salt AS passwordSalt, password_hash AS passwordHash FROM users WHERE email = ? COLLATE NOCASE"
-    )
-    .get(email) as StoredUser | undefined;
+/** Emails are stored lowercased (TiDB's default utf8mb4_bin collation is case-sensitive). */
+export async function getStoredUserByEmail(email: string): Promise<StoredUser | undefined> {
+  const [row] = await rows<StoredUser>(
+    "SELECT id, name, email, role, password_salt AS passwordSalt, password_hash AS passwordHash FROM users WHERE email = ?",
+    [email.trim().toLowerCase()]
+  );
   return row ? { ...row, id: Number(row.id) } : undefined;
 }
 
-export function createUser(input: {
+export async function createUser(input: {
   name: string;
   email: string;
   passwordSalt: string;
   passwordHash: string;
-}): { user: AirwatchUser; firstUser: boolean } {
-  let userId = 0;
-  let firstUser = false;
-  transaction(() => {
-    firstUser = Number(
-      (db.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number }).count
-    ) === 0;
-    const result = db
-      .prepare(
-        "INSERT INTO users (name, email, password_salt, password_hash, role) VALUES (?, ?, ?, ?, ?)"
-      )
-      .run(input.name, input.email, input.passwordSalt, input.passwordHash, firstUser ? "admin" : "user");
-    userId = Number(result.lastInsertRowid);
-  });
-  const user = getUserById(userId);
-  if (!user) throw new Error("Không thể tải tài khoản vừa tạo.");
-  return { user, firstUser };
+}): Promise<{ user: AirwatchUser; firstUser: boolean }> {
+  await ensureReady();
+  try {
+    return await transaction(async connection => {
+      // Claim the admin seat atomically: the primary key lets exactly one registration win,
+      // even when two sign-ups race on an empty database. A rollback gives the seat back.
+      const claim = await run(
+        "INSERT IGNORE INTO app_settings (`key`, value) VALUES ('first_admin_email', ?)",
+        [input.email.toLowerCase()],
+        connection
+      );
+      const firstUser = claim.affectedRows === 1;
+      const result = await run(
+        "INSERT INTO users (name, email, password_salt, password_hash, role) VALUES (?, ?, ?, ?, ?)",
+        [input.name, input.email.toLowerCase(), input.passwordSalt, input.passwordHash, firstUser ? "admin" : "user"],
+        connection
+      );
+      const user: AirwatchUser = {
+        id: Number(result.insertId),
+        name: input.name,
+        email: input.email.toLowerCase(),
+        role: firstUser ? "admin" : "user",
+      };
+      return { user, firstUser };
+    });
+  } catch (error) {
+    if (isDuplicateKey(error)) throw new Error("EMAIL_TAKEN");
+    throw error;
+  }
 }
 
-export function listStations(activeOnly = true): Station[] {
-  const rows = db
-    .prepare(
-      `SELECT id, name, city, latitude, longitude, active FROM air_stations ${activeOnly ? "WHERE active = 1" : ""} ORDER BY city, name`
-    )
-    .all() as StationRow[];
-  return rows.map(stationFromRow);
+export async function listStations(activeOnly = true): Promise<Station[]> {
+  const result = await rows<StationRow>(
+    `SELECT id, name, city, latitude, longitude, active FROM air_stations ${activeOnly ? "WHERE active = 1" : ""} ORDER BY city, name`
+  );
+  return result.map(stationFromRow);
 }
 
-function findDuplicate(name: string, city: string, exceptId?: number): Station | undefined {
+async function findDuplicate(name: string, city: string, exceptId?: number): Promise<Station | undefined> {
   const wantedName = normalizeSearchText(name);
   const wantedCity = normalizeSearchText(city);
-  return listStations(false).find(
+  return (await listStations(false)).find(
     station =>
       station.id !== exceptId &&
       normalizeSearchText(station.name) === wantedName &&
@@ -210,86 +261,108 @@ function findDuplicate(name: string, city: string, exceptId?: number): Station |
   );
 }
 
-export function createStation(input: Omit<Station, "id">): Station {
-  const duplicate = findDuplicate(input.name, input.city);
-  if (duplicate) throw new Error("DUPLICATE_STATION");
-  const result = db
-    .prepare(
-      "INSERT INTO air_stations (name, city, latitude, longitude, active) VALUES (?, ?, ?, ?, ?)"
-    )
-    .run(input.name, input.city, input.latitude, input.longitude, input.active ? 1 : 0);
-  const station = db
-    .prepare("SELECT id, name, city, latitude, longitude, active FROM air_stations WHERE id = ?")
-    .get(Number(result.lastInsertRowid)) as StationRow;
-  return stationFromRow(station);
+export async function createStation(input: Omit<Station, "id">): Promise<Station> {
+  if (await findDuplicate(input.name, input.city)) throw new Error("DUPLICATE_STATION");
+  try {
+    const result = await run(
+      "INSERT INTO air_stations (name, city, latitude, longitude, active) VALUES (?, ?, ?, ?, ?)",
+      [input.name, input.city, input.latitude, input.longitude, input.active ? 1 : 0]
+    );
+    const [row] = await rows<StationRow>(
+      "SELECT id, name, city, latitude, longitude, active FROM air_stations WHERE id = ?",
+      [Number(result.insertId)]
+    );
+    return stationFromRow(row);
+  } catch (error) {
+    if (isDuplicateKey(error)) throw new Error("DUPLICATE_STATION");
+    throw error;
+  }
 }
 
-export function updateStation(id: number, input: Omit<Station, "id">): boolean {
-  const duplicate = findDuplicate(input.name, input.city, id);
-  if (duplicate) throw new Error("DUPLICATE_STATION");
-  const result = db
-    .prepare(
-      "UPDATE air_stations SET name = ?, city = ?, latitude = ?, longitude = ?, active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-    )
-    .run(input.name, input.city, input.latitude, input.longitude, input.active ? 1 : 0, id);
-  return result.changes > 0;
+export async function updateStation(id: number, input: Omit<Station, "id">): Promise<boolean> {
+  if (await findDuplicate(input.name, input.city, id)) throw new Error("DUPLICATE_STATION");
+  try {
+    // MySQL reports affectedRows = 0 when nothing changed, so match on the id instead.
+    const result = await run(
+      "UPDATE air_stations SET name = ?, city = ?, latitude = ?, longitude = ?, active = ? WHERE id = ?",
+      [input.name, input.city, input.latitude, input.longitude, input.active ? 1 : 0, id]
+    );
+    return result.affectedRows > 0 || (await stationExists(id));
+  } catch (error) {
+    if (isDuplicateKey(error)) throw new Error("DUPLICATE_STATION");
+    throw error;
+  }
 }
 
-export function setStationActive(id: number, active: boolean): boolean {
-  const result = db
-    .prepare("UPDATE air_stations SET active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-    .run(active ? 1 : 0, id);
-  return result.changes > 0;
+async function stationExists(id: number): Promise<boolean> {
+  return (await rows("SELECT id FROM air_stations WHERE id = ?", [id])).length > 0;
 }
 
-export function deleteStation(id: number): boolean {
-  const result = db.prepare("DELETE FROM air_stations WHERE id = ?").run(id);
-  return result.changes > 0;
+export async function setStationActive(id: number, active: boolean): Promise<boolean> {
+  const result = await run("UPDATE air_stations SET active = ? WHERE id = ?", [active ? 1 : 0, id]);
+  return result.affectedRows > 0 || (await stationExists(id));
 }
 
-export function seedMissingStations(): number {
-  const current = listStations(false);
+export async function deleteStation(id: number): Promise<boolean> {
+  return (await run("DELETE FROM air_stations WHERE id = ?", [id])).affectedRows > 0;
+}
+
+export async function seedMissingStations(): Promise<number> {
+  const current = await listStations(false);
   const keys = new Set(current.map(station => `${normalizeSearchText(station.name)}::${normalizeSearchText(station.city)}`));
   const missing = sampleStations.filter(
     station => !keys.has(`${normalizeSearchText(station.name)}::${normalizeSearchText(station.city)}`)
   );
-  const insert = db.prepare(
-    "INSERT INTO air_stations (name, city, latitude, longitude, active) VALUES (?, ?, ?, ?, 1)"
-  );
-  transaction(() => {
+  await transaction(async connection => {
     for (const station of missing) {
-      insert.run(station.name, station.city, station.latitude, station.longitude);
+      await run(
+        "INSERT IGNORE INTO air_stations (name, city, latitude, longitude, active) VALUES (?, ?, ?, ?, 1)",
+        [station.name, station.city, station.latitude, station.longitude],
+        connection
+      );
     }
   });
   return missing.length;
 }
 
-export function getOrCreateSetting(key: string, factory: () => string): string {
-  const existing = db.prepare("SELECT value FROM app_settings WHERE key = ?").get(key) as
-    | { value: string }
-    | undefined;
+export async function getOrCreateSetting(key: string, factory: () => string): Promise<string> {
+  const [existing] = await rows<{ value: string }>("SELECT value FROM app_settings WHERE `key` = ?", [key]);
   if (existing) return existing.value;
-  const value = factory();
-  db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)").run(key, value);
-  const stored = db.prepare("SELECT value FROM app_settings WHERE key = ?").get(key) as
-    | { value: string }
-    | undefined;
-  return stored?.value ?? value;
+  await run("INSERT IGNORE INTO app_settings (`key`, value) VALUES (?, ?)", [key, factory()]);
+  // Re-read: if another instance won the insert, everyone must use its value.
+  const [stored] = await rows<{ value: string }>("SELECT value FROM app_settings WHERE `key` = ?", [key]);
+  return stored.value;
 }
 
 /** Server-side session records let logout revoke a cookie before it expires. */
-export function createSessionRecord(id: string, userId: number, expiresAt: number) {
-  db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
-  db.prepare("INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)").run(id, userId, expiresAt);
+export async function createSessionRecord(id: string, userId: number, expiresAt: number): Promise<void> {
+  await run("DELETE FROM sessions WHERE expires_at <= ?", [Date.now()]);
+  await run("INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)", [id, userId, expiresAt]);
 }
 
-export function findActiveSession(id: string): { userId: number; expiresAt: number } | undefined {
-  const row = db
-    .prepare("SELECT user_id AS userId, expires_at AS expiresAt FROM sessions WHERE id = ? AND expires_at > ?")
-    .get(id, Date.now()) as { userId: number; expiresAt: number } | undefined;
+export async function findActiveSession(id: string): Promise<{ userId: number; expiresAt: number } | undefined> {
+  const [row] = await rows<{ userId: number; expiresAt: number }>(
+    "SELECT user_id AS userId, expires_at AS expiresAt FROM sessions WHERE id = ? AND expires_at > ?",
+    [id, Date.now()]
+  );
   return row ? { userId: Number(row.userId), expiresAt: Number(row.expiresAt) } : undefined;
 }
 
-export function deleteSessionRecord(id: string): boolean {
-  return db.prepare("DELETE FROM sessions WHERE id = ?").run(id).changes > 0;
+export async function deleteSessionRecord(id: string): Promise<boolean> {
+  return (await run("DELETE FROM sessions WHERE id = ?", [id])).affectedRows > 0;
+}
+
+/** Health probe used by /api/health. */
+export async function pingDatabase(): Promise<boolean> {
+  await ensureReady();
+  await getPool().query("SELECT 1");
+  return true;
+}
+
+/** Closes the pool (tests, graceful shutdown). */
+export async function closeDatabase(): Promise<void> {
+  const current = pool;
+  pool = null;
+  ready = null;
+  await current?.end();
 }

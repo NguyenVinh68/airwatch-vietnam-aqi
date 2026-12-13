@@ -18,11 +18,22 @@ const SESSION_SECONDS = 60 * 60 * 24 * 7;
 const MAX_PASSWORD_BYTES = 128;
 const SCRYPT_OPTIONS = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
-const sessionSecret = () =>
-  Buffer.from(
-    getOrCreateSetting("session_secret", () => randomBytes(32).toString("hex")),
-    "hex"
-  );
+let secretCache: Promise<Buffer> | null = null;
+/**
+ * HMAC key for session cookies. SESSION_SECRET (env) wins; otherwise one random key is stored
+ * in the database so every serverless instance signs and verifies with the same key.
+ */
+const sessionSecret = (): Promise<Buffer> => {
+  const fromEnv = process.env.SESSION_SECRET?.trim();
+  if (fromEnv) return Promise.resolve(Buffer.from(fromEnv, "utf8"));
+  secretCache ??= getOrCreateSetting("session_secret", () => randomBytes(32).toString("hex"))
+    .then(value => Buffer.from(value, "hex"))
+    .catch(error => {
+      secretCache = null;
+      throw error;
+    });
+  return secretCache;
+};
 
 function cookieOptions(req: Request) {
   return {
@@ -34,23 +45,23 @@ function cookieOptions(req: Request) {
   };
 }
 
-export function issueSession(req: Request, res: Response, userId: number) {
+export async function issueSession(req: Request, res: Response, userId: number): Promise<void> {
   const sessionId = randomBytes(24).toString("base64url");
   const expiresAt = Date.now() + SESSION_SECONDS * 1000;
-  createSessionRecord(sessionId, userId, expiresAt);
+  await createSessionRecord(sessionId, userId, expiresAt);
   const payload = Buffer.from(JSON.stringify({ sid: sessionId, userId, expiresAt })).toString("base64url");
-  const signature = createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+  const signature = createHmac("sha256", await sessionSecret()).update(payload).digest("base64url");
   res.cookie(COOKIE_NAME, `${payload}.${signature}`, cookieOptions(req));
 }
 
 /** Verifies the cookie signature and shape; it does not check the server-side record. */
-function readSessionToken(req: Request): { sid: string; userId: number; expiresAt: number } | null {
+async function readSessionToken(req: Request): Promise<{ sid: string; userId: number; expiresAt: number } | null> {
   try {
     const token = parseCookie(req.headers.cookie ?? "")[COOKIE_NAME];
     if (!token) return null;
     const [payload, signature, extra] = token.split(".");
     if (!payload || !signature || extra) return null;
-    const expected = createHmac("sha256", sessionSecret()).update(payload).digest();
+    const expected = createHmac("sha256", await sessionSecret()).update(payload).digest();
     const supplied = Buffer.from(signature, "base64url");
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return null;
     const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
@@ -74,19 +85,19 @@ function readSessionToken(req: Request): { sid: string; userId: number; expiresA
 }
 
 /** Revokes the current session on the server, then removes the cookie from the browser. */
-export function clearSession(req: Request, res: Response) {
-  const token = readSessionToken(req);
-  if (token) deleteSessionRecord(token.sid);
+export async function clearSession(req: Request, res: Response): Promise<void> {
+  const token = await readSessionToken(req);
+  if (token) await deleteSessionRecord(token.sid);
   res.clearCookie(COOKIE_NAME, { ...cookieOptions(req), maxAge: undefined });
 }
 
-export function getSessionUser(req: Request): AirwatchUser | null {
-  const token = readSessionToken(req);
+export async function getSessionUser(req: Request): Promise<AirwatchUser | null> {
+  const token = await readSessionToken(req);
   if (!token) return null;
   // A signed cookie is only valid while its server record exists (logout deletes it).
-  const record = findActiveSession(token.sid);
+  const record = await findActiveSession(token.sid);
   if (!record || record.userId !== token.userId) return null;
-  return getUserById(token.userId) ?? null;
+  return (await getUserById(token.userId)) ?? null;
 }
 
 function derivePassword(password: string, salt: string): Promise<Buffer> {
@@ -106,7 +117,7 @@ export async function registerAccount(input: {
   if (Buffer.byteLength(input.password, "utf8") > MAX_PASSWORD_BYTES) {
     throw new Error("PASSWORD_TOO_LONG");
   }
-  if (getStoredUserByEmail(input.email)) throw new Error("EMAIL_TAKEN");
+  if (await getStoredUserByEmail(input.email)) throw new Error("EMAIL_TAKEN");
   const salt = randomBytes(16).toString("hex");
   const hash = await derivePassword(input.password, salt);
   try {
@@ -126,7 +137,7 @@ export async function registerAccount(input: {
 
 export async function loginAccount(email: string, password: string): Promise<AirwatchUser | null> {
   if (Buffer.byteLength(password, "utf8") > MAX_PASSWORD_BYTES) return null;
-  const stored = getStoredUserByEmail(email.trim().toLowerCase());
+  const stored = await getStoredUserByEmail(email.trim().toLowerCase());
   const salt = stored?.passwordSalt ?? "airwatch-unknown-account-salt";
   const actual = await derivePassword(password, salt);
   if (!stored) return null;

@@ -83,7 +83,7 @@ describe("Vietnam area catalogue and air-quality summaries", () => {
   });
 });
 
-describe("local accounts, station management, and Excel export", () => {
+describe.skipIf(!process.env.DATABASE_URL)("local accounts and station management (database)", () => {
   it("registers and authenticates local accounts and signs a browser session", async () => {
     const suffix = `${Date.now()}@airwatch.test`;
     const first = await registerAccount({ name: "AirWatch Admin", email: `admin-${suffix}`, password: "StrongPass123" });
@@ -102,21 +102,21 @@ describe("local accounts, station management, and Excel export", () => {
       cookie: (_name: string, value: string) => { cookie = value; },
       clearCookie: () => { cookie = ""; },
     } as unknown as Response;
-    issueSession(req, res, first.user.id);
-    expect(getSessionUser({ headers: { cookie: `airwatch_session=${cookie}` } } as Request)).toMatchObject({
+    await issueSession(req, res, first.user.id);
+    expect(await getSessionUser({ headers: { cookie: `airwatch_session=${cookie}` } } as Request)).toMatchObject({
       id: first.user.id,
       role: "admin",
     });
-    clearSession(req, res);
+    await clearSession(req, res);
     expect(cookie).toBe("");
 
     const caller = appRouter.createCaller({ req, res, user: second.user });
     await expect(caller.airwatch.admin.stations()).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(listStations()).toHaveLength(34);
+    expect(await listStations()).toHaveLength(34);
   });
 
-  it("creates, edits, hides, and deletes a managed area", () => {
-    const created = createStation({
+  it("creates, edits, hides, and deletes a managed area", async () => {
+    const created = await createStation({
       name: "Điểm kiểm tra AirWatch",
       city: "Đà Nẵng",
       latitude: 16.1,
@@ -124,20 +124,25 @@ describe("local accounts, station management, and Excel export", () => {
       active: true,
     });
     expect(created.id).toBeGreaterThan(0);
-    expect(() => createStation({
+    await expect(createStation({
       name: "Điểm kiểm tra AirWatch",
       city: "Đà Nẵng",
       latitude: 16.1,
       longitude: 108.2,
       active: true,
-    })).toThrow("DUPLICATE_STATION");
+    })).rejects.toThrow("DUPLICATE_STATION");
 
-    expect(updateStation(created.id, { ...created, name: "Khu vực đã cập nhật" })).toBe(true);
-    expect(setStationActive(created.id, false)).toBe(true);
-    expect(listStations().some(station => station.id === created.id)).toBe(false);
-    expect(deleteStation(created.id)).toBe(true);
+    expect(await updateStation(created.id, { ...created, name: "Khu vực đã cập nhật" })).toBe(true);
+    // Saving identical values must still count as success (MySQL reports 0 affected rows).
+    expect(await updateStation(created.id, { ...created, name: "Khu vực đã cập nhật" })).toBe(true);
+    expect(await setStationActive(created.id, false)).toBe(true);
+    expect((await listStations()).some(station => station.id === created.id)).toBe(false);
+    expect(await deleteStation(created.id)).toBe(true);
+    expect(await updateStation(created.id, { ...created })).toBe(false);
   });
+});
 
+describe("Excel export", () => {
   it("creates a styled workbook with area overview and hourly sheets", async () => {
     const selected = sampleStations[0];
     const selectedReading = buildSampleAir(selected, Date.parse("2026-12-06T00:00:00Z"));

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { pingDatabase } from "./database";
 import express from "express";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { z } from "zod";
@@ -67,7 +68,15 @@ export function createApp() {
   app.set("trust proxy", process.env.VERCEL === "1" || process.env.TRUST_PROXY === "true");
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ limit: "1mb", extended: false }));
-  app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  app.get("/api/health", async (_req, res) => {
+    try {
+      await pingDatabase();
+      res.json({ status: "ok", database: "ok" });
+    } catch (error) {
+      console.error("[health] database unreachable", error);
+      res.status(503).json({ status: "degraded", database: "unreachable" });
+    }
+  });
   app.post("/api/export/excel", async (req, res) => {
     if (!excelExportLimiter.allow(req.ip ?? "unknown")) {
       res.setHeader("Retry-After", "600");
