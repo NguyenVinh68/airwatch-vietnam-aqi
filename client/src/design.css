@@ -1,0 +1,181 @@
+/* ==========================================================================
+   AirWatch design layer: "measured sky" applied to the whole product (2026-12)
+
+   Palette — the interface itself is colourless; the only colours are the air's.
+     ink    #13233a  text, primary buttons
+     slate  #5b6b7d  secondary text
+     mist   #dce5eb  hairlines, borders
+     haze   #eef3f6  quiet fills, inputs, tracks
+     paper  #f4f8fa  page
+   AQI scale (data only): #13a77a #e7ad38 #ef7c37 #e54f55 #9f4670 #6e243e
+
+   Type — one family (Manrope). Big headings are light (300) like the sky title;
+   numbers are bold and tabular; labels are sentence case, never tracked capitals.
+
+   Shape — radius follows hierarchy: 28 hero · 22 cards · 12 controls · 99 pills.
+   No drop shadows: panes are separated by hairlines, like sheets of glass.
+   ========================================================================== */
+
+:root {
+  --aw-ink: #13233a;
+  --aw-slate: #5b6b7d;
+  --aw-mist: #dce5eb;
+  --aw-haze: #eef3f6;
+  --aw-paper: #f4f8fa;
+  --aw-font: "Manrope Variable", Manrope, "Segoe UI", system-ui, sans-serif;
+  --aw-air: var(--aw-mist);
+}
+
+/* AQI band → the "air" colour a card carries. */
+.good { --aw-air: #13a77a; }
+.moderate { --aw-air: #e7ad38; }
+.sensitive { --aw-air: #ef7c37; }
+.unhealthy { --aw-air: #e54f55; }
+.very-unhealthy { --aw-air: #9f4670; }
+.hazardous { --aw-air: #6e243e; }
+
+/* ---------- Base ---------- */
+body { background: var(--aw-paper); color: var(--aw-ink); font-family: var(--aw-font); }
+body, button, input, select, textarea { font-family: var(--aw-font); }
+.aw-app-shell, .aw-main { background: transparent; }
+::selection { background: #cfe6f2; color: var(--aw-ink); }
+
+/* ---------- Top bar & nav: paper, not white slabs ---------- */
+.aw-topbar { background: color-mix(in srgb, var(--aw-paper) 86%, transparent) !important; border-bottom-color: var(--aw-mist) !important; }
+.aw-mobile-nav { background: color-mix(in srgb, var(--aw-paper) 92%, transparent) !important; border-bottom-color: var(--aw-mist) !important; }
+.aw-mobile-nav button, .aw-mobile-nav a { color: var(--aw-slate); font-size: 13px !important; font-weight: 600; }
+.aw-live-pill { color: var(--aw-slate); font-family: var(--aw-font); font-size: 12px; font-variant-numeric: tabular-nums; }
+.aw-brand-mark { background: var(--aw-ink) !important; border-radius: 10px; }
+.aw-logo, .aw-logo span { color: var(--aw-ink); }
+.aw-logo small { font-family: var(--aw-font); letter-spacing: 0.02em; text-transform: none; color: var(--aw-slate); }
+.aw-icon-button, .aw-profile { border-color: var(--aw-mist) !important; background: #fff; color: var(--aw-ink); border-radius: 12px; }
+.aw-avatar { background: var(--aw-haze) !important; color: var(--aw-ink) !important; }
+
+/* ---------- Headings ---------- */
+.aw-page-intro h1 { font-family: var(--aw-font) !important; font-size: clamp(34px, 4.6vw, 58px) !important; font-weight: 300 !important; letter-spacing: -0.035em !important; line-height: 1.04; color: var(--aw-ink); }
+.aw-page-intro p { color: var(--aw-slate); font-size: 15px; max-width: 58ch; }
+.aw-section-head h2, .aw-aqi-info h2, .aw-guide-lead h2 { font-family: var(--aw-font) !important; color: var(--aw-ink); font-weight: 400; letter-spacing: -0.02em; }
+.aw-section-head h2 { font-size: clamp(22px, 2.2vw, 28px) !important; }
+.aw-section-head p { color: var(--aw-slate); }
+
+/* Card titles: sentence case, readable, no mono capitals. */
+.aw-kicker { color: var(--aw-ink) !important; font: 650 14px/1.35 var(--aw-font) !important; letter-spacing: 0 !important; text-transform: none !important; }
+.aw-small-badge { font-family: var(--aw-font); font-weight: 700; color: var(--aw-slate); background: var(--aw-haze); border: 0; border-radius: 99px; }
+
+/* ---------- Cards: glass panes on paper ---------- */
+.aw-card, .aw-side-stat, .aw-alert-banner {
+  border: 1px solid var(--aw-mist) !important;
+  border-radius: 22px !important;
+  background: #fff;
+  box-shadow: none !important;
+  transition: border-color 0.3s ease;
+}
+.aw-card:hover, .aw-side-stat:hover { box-shadow: none !important; border-color: #c6d3dc !important; }
+
+/* The air stripe: a card about one place's AQI wears that AQI's colour on its top edge. */
+.aw-aqi-card { position: relative; overflow: hidden; }
+.aw-aqi-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto !important;
+  width: auto !important;
+  height: 4px !important;
+  border-radius: 0 !important;
+  opacity: 1 !important;
+  background: var(--aw-air) !important;
+  transition: background-color 0.8s var(--aw-ease-in-out, ease);
+}
+.aw-aqi-card.is-loading::before { background: var(--aw-mist) !important; }
+.aw-aqi-info h2 { font-size: clamp(26px, 2.6vw, 34px) !important; font-weight: 300 !important; }
+
+/* Numbers are the content: bold, tabular, ink. */
+.aw-gauge-value, .aw-pm-heading strong, .aw-table-aqi, .aw-picker-aqi, .aw-hour strong { font-family: var(--aw-font) !important; font-variant-numeric: tabular-nums; }
+.aw-pm-heading strong { color: var(--aw-ink) !important; font-weight: 700; letter-spacing: -0.04em; }
+
+/* Status pills: the AQI colour, lightly tinted, with a solid dot. */
+.aw-status-pill { font-family: var(--aw-font); font-weight: 650 !important; color: color-mix(in srgb, var(--aw-air) 70%, var(--aw-ink)) !important; background: color-mix(in srgb, var(--aw-air) 13%, #fff) !important; }
+.aw-status-pill i { background: var(--aw-air) !important; }
+
+/* ---------- Buttons: ink primary, hairline secondary ---------- */
+.aw-refresh, .aw-auth-submit, a.aw-auth-submit, .aw-admin-form button[type="submit"] {
+  border: 1px solid var(--aw-ink) !important;
+  border-radius: 12px !important;
+  background: var(--aw-ink) !important;
+  color: #fff !important;
+  font-weight: 650 !important;
+  font-size: 13px !important;
+  box-shadow: none !important;
+  transition: background-color 0.2s ease, transform 0.2s var(--aw-ease-out, ease);
+}
+.aw-refresh:hover:not(:disabled), .aw-auth-submit:hover:not(:disabled) { background: #22395a !important; }
+.aw-action-btn, .aw-ghost-link, .aw-pin-btn, .aw-location-tag, .aw-chart-toolbar button, .aw-compare-pills button {
+  border: 1px solid var(--aw-mist) !important;
+  border-radius: 12px !important;
+  background: #fff !important;
+  color: var(--aw-ink) !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+  box-shadow: none !important;
+}
+.aw-pin-btn, .aw-location-tag { border-radius: 99px !important; font-size: 12px !important; }
+.aw-pin-btn.pinned { border-color: color-mix(in srgb, #e7ad38 60%, #fff) !important; }
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #8ccbea; outline-offset: 2px; }
+
+/* Segmented controls and inputs share the haze track. */
+.aw-segmented { background: var(--aw-haze) !important; border-color: transparent !important; border-radius: 12px !important; }
+.aw-segmented button { font-weight: 600; color: var(--aw-slate); border-radius: 9px !important; }
+.aw-segmented button[aria-pressed="true"], .aw-segmented .active { background: #fff !important; color: var(--aw-ink) !important; box-shadow: 0 0 0 1px var(--aw-mist) !important; }
+.aw-picker-tools input, .aw-threshold-select, .aw-compare-card select, .aw-auth-form input, .aw-admin-form input, .aw-admin-form select {
+  border: 1px solid var(--aw-mist) !important;
+  border-radius: 12px !important;
+  background: var(--aw-haze) !important;
+  color: var(--aw-ink) !important;
+  font-family: var(--aw-font) !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.aw-picker-tools input:focus, .aw-auth-form input:focus, .aw-admin-form input:focus { background: #fff !important; border-color: #8ccbea !important; }
+
+/* ---------- Alert banner: a calm note until something crosses the threshold ---------- */
+.aw-alert-banner { background: #fff !important; }
+.aw-alert-banner.alert-on { border-color: color-mix(in srgb, #ef7c37 45%, var(--aw-mist)) !important; background: color-mix(in srgb, #ef7c37 6%, #fff) !important; }
+
+/* ---------- Forecast strip & picker rows ---------- */
+.aw-hour-strip { border-radius: 16px; background: var(--aw-haze); }
+.aw-best-window { border-radius: 14px !important; background: var(--aw-haze) !important; color: var(--aw-ink) !important; border: 0 !important; }
+.aw-picker-row { border-radius: 12px !important; transition: background-color 0.2s ease; }
+.aw-picker-row:hover { background: var(--aw-haze) !important; }
+.aw-picker-row.active { background: var(--aw-haze) !important; box-shadow: inset 3px 0 0 var(--aw-ink); }
+
+/* ---------- Tables ---------- */
+.aw-compare-table th { font-family: var(--aw-font) !important; font-weight: 600; letter-spacing: 0 !important; text-transform: none !important; color: var(--aw-slate) !important; font-size: 12px !important; }
+.aw-compare-table td { border-color: var(--aw-mist) !important; }
+.aw-compare-table tbody tr:hover { background: var(--aw-paper); }
+.aw-compare-table tbody tr.is-active-row { background: var(--aw-haze) !important; }
+
+/* ---------- Footer: a quiet colophon ---------- */
+.aw-footer { border-top-color: var(--aw-mist) !important; }
+.aw-footer p { color: var(--aw-slate) !important; font-size: 13px !important; line-height: 1.7 !important; max-width: 80ch; }
+.aw-footer p a { color: var(--aw-ink) !important; text-decoration: underline; text-decoration-color: var(--aw-mist); text-underline-offset: 3px; }
+.aw-footer > span { font-size: 12px !important; color: var(--aw-slate) !important; }
+
+/* ---------- Auth & admin pages share the same paper and ink ---------- */
+.aw-auth-page, .aw-admin-page { background: var(--aw-paper) !important; }
+.aw-auth-card, .aw-admin-content .aw-card { border-radius: 28px !important; border: 1px solid var(--aw-mist) !important; box-shadow: none !important; }
+/* The sign-in story panel is a small piece of the same sky. */
+.aw-auth-story { background: linear-gradient(176deg, #a9cbdc 0%, #f3efdf 92%) !important; color: var(--aw-ink) !important; }
+.aw-auth-story::before, .aw-auth-story::after { opacity: 0.35; }
+.aw-auth-story *, .aw-auth-story .aw-logo span, .aw-auth-story .aw-logo small { color: var(--aw-ink) !important; }
+.aw-auth-story h2, .aw-auth-story-copy h2 { font-weight: 300 !important; letter-spacing: -0.03em !important; }
+.aw-auth-story-label { background: rgba(255, 255, 255, 0.55) !important; border-color: rgba(255, 255, 255, 0.7) !important; letter-spacing: 0 !important; text-transform: none !important; font-family: var(--aw-font) !important; }
+.aw-auth-story-chart span, .aw-auth-story-chart i { background: color-mix(in srgb, var(--aw-ink) 22%, transparent) !important; }
+.aw-auth-eyebrow, .aw-register-kicker { color: var(--aw-slate) !important; font-family: var(--aw-font) !important; letter-spacing: 0 !important; text-transform: none !important; font-size: 13px !important; }
+.aw-secondary-button { border: 1px solid var(--aw-mist) !important; border-radius: 12px !important; background: #fff !important; color: var(--aw-ink) !important; font-weight: 600 !important; }
+.aw-auth-input input, input.aw-auth-input { border-radius: 12px !important; }
+.aw-auth-card h1, .aw-admin-content h1 { font-weight: 300 !important; letter-spacing: -0.03em !important; color: var(--aw-ink) !important; }
+
+/* Shimmer for the first load uses the haze tone. */
+.aw-card.is-loading .aw-gauge-value,
+.aw-card.is-loading .aw-pm-heading strong { background: linear-gradient(90deg, var(--aw-haze) 25%, #f8fbfc 50%, var(--aw-haze) 75%) 0 0 / 200% 100% !important; }
+
+.aw-ghost-link { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; text-decoration: none; transition: border-color 0.2s ease; }
+.aw-ghost-link:hover { border-color: var(--aw-ink) !important; }

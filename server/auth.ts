@@ -1,7 +1,17 @@
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
 import { parse as parseCookie } from "cookie";
-import { createUser, getOrCreateSetting, getStoredUserByEmail, getUserById, type AirwatchUser } from "./database";
+import { createRateLimiter } from "./rate-limit";
+import {
+  createSessionRecord,
+  createUser,
+  deleteSessionRecord,
+  findActiveSession,
+  getOrCreateSetting,
+  getStoredUserByEmail,
+  getUserById,
+  type AirwatchUser,
+} from "./database";
 
 export const COOKIE_NAME = "airwatch_session";
 const SESSION_SECONDS = 60 * 60 * 24 * 7;
@@ -25,18 +35,16 @@ function cookieOptions(req: Request) {
 }
 
 export function issueSession(req: Request, res: Response, userId: number) {
-  const payload = Buffer.from(
-    JSON.stringify({ userId, expiresAt: Date.now() + SESSION_SECONDS * 1000 })
-  ).toString("base64url");
+  const sessionId = randomBytes(24).toString("base64url");
+  const expiresAt = Date.now() + SESSION_SECONDS * 1000;
+  createSessionRecord(sessionId, userId, expiresAt);
+  const payload = Buffer.from(JSON.stringify({ sid: sessionId, userId, expiresAt })).toString("base64url");
   const signature = createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
   res.cookie(COOKIE_NAME, `${payload}.${signature}`, cookieOptions(req));
 }
 
-export function clearSession(req: Request, res: Response) {
-  res.clearCookie(COOKIE_NAME, { ...cookieOptions(req), maxAge: undefined });
-}
-
-export function getSessionUser(req: Request): AirwatchUser | null {
+/** Verifies the cookie signature and shape; it does not check the server-side record. */
+function readSessionToken(req: Request): { sid: string; userId: number; expiresAt: number } | null {
   try {
     const token = parseCookie(req.headers.cookie ?? "")[COOKIE_NAME];
     if (!token) return null;
@@ -46,10 +54,12 @@ export function getSessionUser(req: Request): AirwatchUser | null {
     const supplied = Buffer.from(signature, "base64url");
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return null;
     const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      sid?: unknown;
       userId?: unknown;
       expiresAt?: unknown;
     };
     if (
+      typeof session.sid !== "string" ||
       typeof session.userId !== "number" ||
       !Number.isInteger(session.userId) ||
       typeof session.expiresAt !== "number" ||
@@ -57,10 +67,26 @@ export function getSessionUser(req: Request): AirwatchUser | null {
     ) {
       return null;
     }
-    return getUserById(session.userId) ?? null;
+    return { sid: session.sid, userId: session.userId, expiresAt: session.expiresAt };
   } catch {
     return null;
   }
+}
+
+/** Revokes the current session on the server, then removes the cookie from the browser. */
+export function clearSession(req: Request, res: Response) {
+  const token = readSessionToken(req);
+  if (token) deleteSessionRecord(token.sid);
+  res.clearCookie(COOKIE_NAME, { ...cookieOptions(req), maxAge: undefined });
+}
+
+export function getSessionUser(req: Request): AirwatchUser | null {
+  const token = readSessionToken(req);
+  if (!token) return null;
+  // A signed cookie is only valid while its server record exists (logout deletes it).
+  const record = findActiveSession(token.sid);
+  if (!record || record.userId !== token.userId) return null;
+  return getUserById(token.userId) ?? null;
 }
 
 function derivePassword(password: string, salt: string): Promise<Buffer> {
@@ -109,17 +135,10 @@ export async function loginAccount(email: string, password: string): Promise<Air
   return { id: stored.id, name: stored.name, email: stored.email, role: stored.role };
 }
 
-const attempts = new Map<string, number[]>();
+const TEN_MINUTES = 10 * 60 * 1000;
+const loginLimiter = createRateLimiter({ limit: 12, windowMs: TEN_MINUTES });
+const registerLimiter = createRateLimiter({ limit: 5, windowMs: TEN_MINUTES });
+
 export function allowAuthAttempt(ip: string, action: "login" | "register"): boolean {
-  const now = Date.now();
-  const key = `${action}:${ip || "local"}`;
-  const recent = (attempts.get(key) ?? []).filter(time => now - time < 10 * 60 * 1000);
-  const limit = action === "login" ? 12 : 5;
-  if (recent.length >= limit) {
-    attempts.set(key, recent);
-    return false;
-  }
-  recent.push(now);
-  attempts.set(key, recent);
-  return true;
+  return (action === "login" ? loginLimiter : registerLimiter).allow(ip || "local");
 }

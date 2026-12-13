@@ -5,6 +5,10 @@ import { z } from "zod";
 import { appRouter } from "./routers";
 import { createContext } from "./context";
 import { createAirWatchWorkbook } from "./export-excel";
+import { createRateLimiter } from "./rate-limit";
+
+// Workbook generation is CPU-heavy and public, so cap it per client IP.
+export const excelExportLimiter = createRateLimiter({ limit: 20, windowMs: 10 * 60 * 1000 });
 
 const finiteNumber = z.number().finite();
 const stationSchema = z.object({
@@ -65,6 +69,11 @@ export function createApp() {
   app.use(express.urlencoded({ limit: "1mb", extended: false }));
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
   app.post("/api/export/excel", async (req, res) => {
+    if (!excelExportLimiter.allow(req.ip ?? "unknown")) {
+      res.setHeader("Retry-After", "600");
+      res.status(429).json({ message: "Bạn đã xuất Excel nhiều lần liên tiếp. Hãy thử lại sau ít phút." });
+      return;
+    }
     const parsed = excelExportSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ message: "Dữ liệu xuất Excel không hợp lệ." });
@@ -82,6 +91,16 @@ export function createApp() {
     }
   });
   app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
+  // Malformed or oversized JSON bodies: answer in JSON rather than Express's HTML error page.
+  app.use((error: { type?: string; status?: number }, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!req.path.startsWith("/api/") || (error.type !== "entity.parse.failed" && error.type !== "entity.too.large")) {
+      next(error);
+      return;
+    }
+    res.status(error.status ?? 400).json({
+      message: error.type === "entity.too.large" ? "Dữ liệu gửi lên quá lớn." : "Dữ liệu gửi lên không đúng định dạng JSON.",
+    });
+  });
   return app;
 }
 

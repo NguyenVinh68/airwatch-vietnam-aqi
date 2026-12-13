@@ -54,6 +54,16 @@ function styleDataRows(sheet: ExcelJS.Worksheet, start: number, end: number) {
   }
 }
 
+const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/**
+ * Excel stores dates without a timezone and ExcelJS writes the UTC fields of a Date.
+ * Shift the instant by UTC+7 so the cell shows Vietnam local time, matching the column header.
+ */
+export function toVietnamWallClock(time: string): Date {
+  return new Date(parseBangkokTime(time).getTime() + VIETNAM_OFFSET_MS);
+}
+
 function dataSourceLabel(reading: StationAir | undefined) {
   if (reading?.source === "live") return "Open-Meteo · CAMS ENSEMBLE";
   if (reading?.source === "stale") return "Bản lưu mô hình";
@@ -141,7 +151,7 @@ export async function createAirWatchWorkbook(input: {
   styleHeader(hourlyHeader);
   hourly.columns = [{ width: 24 }, { width: 12 }, { width: 15 }, { width: 15 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 13 }, { width: 10 }];
   const hourRows = input.hourly.map(point => [
-    parseBangkokTime(point.time), point.aqi, point.pm25, point.pm10 ?? null, point.no2 ?? null,
+    toVietnamWallClock(point.time), point.aqi, point.pm25, point.pm10 ?? null, point.no2 ?? null,
     point.o3 ?? null, point.so2 ?? null, point.co ?? null, point.uvIndex ?? null,
   ]);
   hourRows.forEach(values => hourly.addRow(values));

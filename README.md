@@ -81,6 +81,8 @@ airwatch-vietnam-aqi/
 ├── server/
 │   ├── app.ts               # Ứng dụng Express
 │   ├── auth.ts              # Đăng ký, đăng nhập và phiên
+│   ├── rate-limit.ts        # Giới hạn tần suất (đăng nhập, đăng ký, xuất Excel)
+│   ├── export-excel.ts      # Tạo workbook Excel phía server
 │   ├── database.ts          # SQLite
 │   ├── routers.ts            # Các router tRPC
 │   ├── airwatch.ts           # Nghiệp vụ dữ liệu chất lượng không khí
@@ -121,6 +123,8 @@ Database SQLite local tự tạo tại `data/airwatch.sqlite`. Sao lưu thư m�
 - Tài khoản đầu tiên tạo trên một database local được cấp quyền quản trị; các tài khoản tiếp theo có quyền xem dashboard.
 - Khu quản trị dùng để quản lý các điểm theo dõi.
 - Mỗi máy/database có SQLite riêng nếu chưa cấu hình dùng chung.
+- Phiên đăng nhập là cookie ký HMAC, kèm bản ghi trong bảng `sessions`. Đăng xuất xóa bản ghi, nên cookie cũ bị vô hiệu ngay cả khi chưa hết hạn (7 ngày).
+- Đăng nhập (12 lần / 10 phút), đăng ký (5 lần / 10 phút) và xuất Excel (20 lần / 10 phút) bị giới hạn theo IP. Khi vượt giới hạn, API trả lỗi 429 kèm thông báo tiếng Việt.
 
 ## ✅ Kiểm tra và build
 
@@ -153,6 +157,8 @@ corepack pnpm start
 - Giao diện kiểm tra dữ liệu định kỳ không có nghĩa nhà cung cấp cập nhật mô hình mỗi 10 phút.
 - Có thể bổ sung nguồn cảm biến đã xác thực, lịch sử dài hạn và database production.
 - Dịch vụ bản đồ và dữ liệu bên ngoài tuân theo điều khoản sử dụng riêng.
+- Bộ đếm giới hạn tần suất nằm trong bộ nhớ của từng process. Trên Vercel, mỗi instance đếm riêng, nên đây là lớp bảo vệ cơ bản, chưa thay được Vercel Firewall hoặc bộ đếm dùng chung (Redis).
+- Trên Vercel, bảng `sessions` cũng nằm trong SQLite tạm, nên người dùng có thể bị đăng xuất khi instance bị thay thế.
 
 ## 🗺️ Nguồn dữ liệu và ghi công
 

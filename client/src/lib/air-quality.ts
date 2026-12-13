@@ -508,7 +508,7 @@ export async function fetchStationsAir(
     hourly:
       "pm2_5,pm10,us_aqi,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,uv_index",
     past_days: "1",
-    forecast_days: "1",
+    forecast_days: "2",
     timezone: "Asia/Bangkok",
   }).toString();
 
@@ -649,3 +649,30 @@ export function findNearestStation(
   return { station: best, distanceKm: Math.round(bestDist * 10) / 10 };
 }
 
+
+export type OutdoorWindow = { startIndex: number; endIndex: number; avgAqi: number };
+
+/**
+ * Picks the stretch of `windowHours` consecutive forecast hours with the cleanest air,
+ * so the dashboard can suggest a time to go outside. Returns null when the rows are too short.
+ * `rows` are hourly readings already sorted by time, starting from the current hour.
+ */
+export function findBestOutdoorWindow(rows: HourlyReading[], windowHours = 3): OutdoorWindow | null {
+  const size = Math.floor(windowHours);
+  if (size < 1 || rows.length < size) return null;
+
+  // Sliding window: add the hour entering on the right, drop the one leaving on the left.
+  let windowSum = 0;
+  for (let index = 0; index < size; index++) windowSum += rows[index].aqi;
+  let bestSum = windowSum;
+  let bestStart = 0;
+  for (let start = 1; start + size <= rows.length; start++) {
+    windowSum += rows[start + size - 1].aqi - rows[start - 1].aqi;
+    // Strict "<" keeps the earliest window on ties, which is the more useful suggestion.
+    if (windowSum < bestSum) {
+      bestSum = windowSum;
+      bestStart = start;
+    }
+  }
+  return { startIndex: bestStart, endIndex: bestStart + size - 1, avgAqi: Math.round(bestSum / size) };
+}
