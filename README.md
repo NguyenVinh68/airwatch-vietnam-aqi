@@ -315,8 +315,8 @@ docker run -p 3000:3000 -e HOST=0.0.0.0 -e DATABASE_URL="mysql://..." airwatch
 - **Giới hạn tần suất:** bộ đếm nằm trong bộ nhớ từng instance. Trên Vercel mỗi instance đếm riêng, nên đây mới là lớp bảo vệ cơ bản, chưa thay được Vercel Firewall hay bộ đếm dùng chung như Redis.
 - **Schema:** được tạo bằng `CREATE TABLE IF NOT EXISTS`, chưa có công cụ migration theo phiên bản.
 - **Tài khoản:** chưa có xác minh email, quên mật khẩu hay xác thực hai lớp.
-- **Kiểm thử:** chưa có test end-to-end trên trình duyệt; giao diện mới được kiểm tra thủ công ở 1440 px và 375 px.
-- **Dữ liệu cũ:** tài khoản trong bản SQLite cũ không được chuyển sang TiDB.
+- **Kiểm thử giao diện** được thực hiện thủ công ở chiều rộng 1440 px và 375 px. Dự án chưa có kiểm thử đầu cuối tự động trên trình duyệt.
+- **Dữ liệu tài khoản** trên SQLite và TiDB được lưu riêng, không tự đồng bộ giữa hai hệ thống.
 
 ## Hướng phát triển
 
