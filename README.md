@@ -1,4 +1,4 @@
-# 🌍 AirWatch Việt Nam – Theo dõi chất lượng không khí
+# AirWatch Việt Nam – Theo dõi chất lượng không khí
 
 <p align="center">
   <strong>Xem AQI theo giờ · So sánh khu vực · Xuất báo cáo Excel</strong><br>
@@ -6,17 +6,17 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white" alt="React 19">
-  <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" alt="TypeScript 5.9">
-  <img src="https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white" alt="Vite 7">
-  <img src="https://img.shields.io/badge/Express-4-222222?logo=express&logoColor=white" alt="Express 4">
-  <img src="https://img.shields.io/badge/tRPC-11-2596BE?logo=trpc&logoColor=white" alt="tRPC 11">
-  <img src="https://img.shields.io/badge/Database-MySQL-4479A1?logo=mysql&logoColor=white" alt="Database MySQL">
+  <img src="https://img.shields.io/badge/React-19-149ECA" alt="React 19">
+  <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6" alt="TypeScript 5.9">
+  <img src="https://img.shields.io/badge/Vite-7-646CFF" alt="Vite 7">
+  <img src="https://img.shields.io/badge/Express-4-222222" alt="Express 4">
+  <img src="https://img.shields.io/badge/tRPC-11-2596BE" alt="tRPC 11">
+  <img src="https://img.shields.io/badge/Database-MySQL-4479A1" alt="Database MySQL">
 </p>
 
-<p align="center"><a href="https://airwatch-vietnam-aqi.vercel.app"><strong>Xem bản demo ↗</strong></a></p>
+<p align="center"><a href="https://airwatch-vietnam-aqi.vercel.app"><strong>Xem bản demo</strong></a></p>
 
-## 📖 Giới thiệu
+## Giới thiệu
 
 AirWatch Việt Nam hiển thị chỉ số chất lượng không khí (AQI), bụi mịn PM2.5 và các chất ô nhiễm theo giờ. Bạn có thể chọn địa phương trên bản đồ, xem xu hướng trong ngày, so sánh nhiều khu vực và tải dữ liệu để làm báo cáo.
 
@@ -24,23 +24,23 @@ Trình duyệt lấy dữ liệu không khí từ Open-Meteo và bản đồ n�
 
 > **Cách đọc số liệu** · Các giá trị là ước tính từ mô hình CAMS qua Open-Meteo tại một tọa độ đại diện cho mỗi địa phương. Chúng không phản ánh phép đo cảm biến tại từng đường phố. Hãy tham khảo nguồn quan trắc chính thức khi cần ra quyết định về sức khỏe.
 
-## 🧭 Mục lục
+## Mục lục
 
-- [Tính năng](#-tính-năng)
-- [Luồng tra cứu và so sánh](#-luồng-tra-cứu-và-so-sánh)
-- [Kiến trúc](#-kiến-trúc)
-- [Công nghệ](#-công-nghệ)
-- [Cấu trúc thư mục](#-cấu-trúc-thư-mục)
-- [Cài đặt và chạy](#-cài-đặt-và-chạy)
-- [Khu quản trị](#-khu-quản-trị)
-- [Cấu hình và an toàn](#-cấu-hình-và-an-toàn)
-- [API](#-api)
-- [Kiểm thử và triển khai](#-kiểm-thử-và-triển-khai)
-- [Giới hạn hiện tại](#-giới-hạn-hiện-tại)
-- [Nguồn dữ liệu và ghi công](#-nguồn-dữ-liệu-và-ghi-công)
-- [Tác giả](#-tác-giả)
+- [Tính năng](#tính-năng)
+- [Luồng tra cứu và so sánh](#luồng-tra-cứu-và-so-sánh)
+- [Kiến trúc](#kiến-trúc)
+- [Công nghệ](#công-nghệ)
+- [Cấu trúc thư mục](#cấu-trúc-thư-mục)
+- [Cài đặt và chạy](#cài-đặt-và-chạy)
+- [Khu quản trị](#khu-quản-trị)
+- [Cấu hình và an toàn](#cấu-hình-và-an-toàn)
+- [API](#api)
+- [Kiểm thử và triển khai](#kiểm-thử-và-triển-khai)
+- [Giới hạn hiện tại](#giới-hạn-hiện-tại)
+- [Nguồn dữ liệu và ghi công](#nguồn-dữ-liệu-và-ghi-công)
+- [Tác giả](#tác-giả)
 
-## ✨ Tính năng
+## Tính năng
 
 | Khu vực | Chức năng |
 | --- | --- |
@@ -53,7 +53,7 @@ Trình duyệt lấy dữ liệu không khí từ Open-Meteo và bản đồ n�
 | Báo cáo | Xuất Excel với hai trang tính tổng quan và theo giờ, hiển thị giờ Việt Nam (UTC+7) |
 | Quản trị | Thêm, sửa, ẩn, xóa điểm theo dõi và bổ sung điểm mẫu còn thiếu |
 
-### 🔄 Luồng tra cứu và so sánh
+### Luồng tra cứu và so sánh
 
 1. Tìm địa phương trên bản đồ, chẳng hạn Hà Nội, rồi chọn điểm tham chiếu.
 2. Kiểm tra thời gian cập nhật, nguồn dữ liệu, chỉ số AQI và nồng độ PM2.5.
@@ -63,7 +63,7 @@ Trình duyệt lấy dữ liệu không khí từ Open-Meteo và bản đồ n�
 
 Trang tổng quan yêu cầu làm mới khoảng 10 phút một lần. Tần suất này có thể khác chu kỳ cập nhật của mô hình. Trình duyệt có thể sử dụng dữ liệu đã lưu khi kết nối gián đoạn, vì vậy cần xem cả thời điểm của số liệu.
 
-## 🏗 Kiến trúc
+## Kiến trúc
 
 ~~~mermaid
 flowchart TD
@@ -77,7 +77,7 @@ flowchart TD
 
 Giao diện dùng Canvas cho bầu trời, SVG cho biểu đồ và hỗ trợ `prefers-reduced-motion`. Dải AQI dừng khi rê chuột hoặc đưa tiêu điểm bàn phím vào.
 
-## 🧰 Công nghệ
+## Công nghệ
 
 | Tầng | Công nghệ |
 | --- | --- |
@@ -88,7 +88,7 @@ Giao diện dùng Canvas cho bầu trời, SVG cho biểu đồ và hỗ trợ `
 | Kiểm thử | Vitest, TypeScript `tsc --noEmit` |
 | Triển khai | Vercel (Express framework preset), có sẵn Dockerfile |
 
-## 🗂 Cấu trúc thư mục
+## Cấu trúc thư mục
 
 ~~~text
 airwatch-vietnam-aqi/
@@ -119,7 +119,7 @@ airwatch-vietnam-aqi/
 └── package.json
 ~~~
 
-## 🚀 Cài đặt và chạy
+## Cài đặt và chạy
 
 ### Yêu cầu
 
@@ -155,7 +155,7 @@ corepack pnpm dev
 
 Mở [AirWatch](http://127.0.0.1:3000) và [kiểm tra kết nối](http://127.0.0.1:3000/api/health). Lần đầu truy cập cơ sở dữ liệu, máy chủ khởi tạo các bảng và nạp danh mục mẫu. Nếu chỉ cần xem giao diện, `corepack pnpm dev:static` chạy riêng Vite, không có API tài khoản và quản trị.
 
-## 🔐 Khu quản trị
+## Khu quản trị
 
 **Tài khoản đăng ký đầu tiên trên cơ sở dữ liệu mới được cấp quyền quản trị.** Hãy tạo tài khoản này ở môi trường riêng trước khi mở đăng ký công khai.
 
@@ -165,7 +165,7 @@ Mở [AirWatch](http://127.0.0.1:3000) và [kiểm tra kết nối](http://127.0
 
 Bảng `users` liên kết với `sessions` qua mã người dùng. `air_stations` lưu điểm tham chiếu, còn `app_settings` giữ phiên bản danh mục và cấu hình dùng chung. Xem [định nghĩa các bảng](server/database.ts).
 
-## ⚙ Cấu hình và an toàn
+## Cấu hình và an toàn
 
 | Biến | Bắt buộc | Mô tả |
 | --- | --- | --- |
@@ -181,7 +181,7 @@ Bảng `users` liên kết với `sessions` qua mã người dùng. `air_station
 - API kiểm tra quyền quản trị ở máy chủ. Đăng nhập, đăng ký và xuất Excel có giới hạn số lần gửi theo địa chỉ IP.
 - Tùy chọn yêu thích và cảnh báo nằm trong trình duyệt. Chỉ bật thông báo nếu bạn muốn nhận cảnh báo trên thiết bị này.
 
-## 🔌 API
+## API
 
 **REST**
 
@@ -202,7 +202,7 @@ Bảng `users` liên kết với `sessions` qua mã người dùng. `air_station
 | `airwatch.admin.createStation`, `updateStation`, `toggleStationActive`, `deleteStation` | Admin | Quản lý danh mục |
 | `airwatch.admin.seedSampleStations` | Admin | Thêm lại các tỉnh, thành còn thiếu trong danh mục |
 
-## 🧪 Kiểm thử và triển khai
+## Kiểm thử và triển khai
 
 ~~~bash
 corepack pnpm check
@@ -224,14 +224,14 @@ docker build -t airwatch .
 docker run --env-file .env -e HOST=0.0.0.0 -e PORT=3000 -p 127.0.0.1:3000:3000 airwatch
 ~~~
 
-## 🧩 Giới hạn hiện tại
+## Giới hạn hiện tại
 
 - Độ phân giải của mô hình không thể hiện sự khác biệt giữa từng con phố. Khi mất mạng, bản đồ và dữ liệu mới có thể không tải được.
 - [Hiệu ứng hạt bụi](client/src/components/ParticleSky.tsx) hiện vẽ 60 hạt khi có giá trị PM2.5 hợp lệ. Mật độ hạt chưa thay đổi theo nồng độ.
 - Bộ đếm giới hạn tần suất được lưu riêng theo từng tiến trình. Cấu trúc cơ sở dữ liệu chưa có migration theo phiên bản.
 - Chưa có xác minh email, khôi phục mật khẩu, xác thực hai lớp hoặc bộ kiểm thử tự động trên trình duyệt.
 
-## 📚 Nguồn dữ liệu và ghi công
+## Nguồn dữ liệu và ghi công
 
 - [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api) cung cấp dữ liệu từ Copernicus Atmosphere Monitoring Service (CAMS).
 - Bản đồ nền do [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) đóng góp.
@@ -239,7 +239,7 @@ docker run --env-file .env -e HOST=0.0.0.0 -e PORT=3000 -p 127.0.0.1:3000:3000 a
 
 Kho mã nguồn hiện chưa có tệp `LICENSE` riêng.
 
-## 👤 Tác giả
+## Tác giả
 
 **Nguyễn Quang Vinh** · [GitHub](https://github.com/NguyenVinh68)
 
